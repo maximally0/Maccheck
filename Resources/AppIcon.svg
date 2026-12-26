@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="base" x1=".08" y1="0" x2=".88" y2=".96">
+      <stop stop-color="#3bbbae"/><stop offset=".48" stop-color="#107c76"/><stop offset="1" stop-color="#003d42"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".08" y1=".04" x2=".88" y2=".93">
+      <stop stop-color="#eafffa" stop-opacity=".68"/><stop offset=".6" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".2"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2=".92">
+      <stop stop-color="#062d33"/><stop offset="1" stop-color="#065b5d"/>
+    </linearGradient>
+    <linearGradient id="metal" x1=".05" x2=".96" y1=".06" y2=".93">
+      <stop stop-color="#fff"/><stop offset=".53" stop-color="#defffa"/><stop offset="1" stop-color="#86ccc8"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#93d8ce"/><stop offset=".24" stop-color="#f9ffff"/><stop offset=".77" stop-color="#f9ffff"/><stop offset="1" stop-color="#a2dfdc"/>
+    </linearGradient>
+    <filter id="shadow" x="-35%" y="-40%" width="180%" height="190%"><feGaussianBlur stdDeviation="18"/></filter>
+    <path id="tile" d="M512 99C691 99 775 99 839 148Q925 211 925 354V670Q925 813 839 876C775 925 691 925 512 925S249 925 185 876Q99 813 99 670V354Q99 211 185 148C249 99 333 99 512 99Z"/>
+  </defs>
+  <use href="#tile" transform="translate(0 18)" fill="#022524" opacity=".26" filter="url(#shadow)"/>
+  <use href="#tile" fill="url(#base)" stroke="#075957" stroke-width="5"/>
+  <use href="#tile" stroke="url(#glass)" stroke-width="9" fill="none"/>
+  <path d="M105 507V354q0-143 83-202 64-47 262-47h126q224 0 275 67Q600 178 403 347T105 507Z" fill="#fff" opacity=".055"/>
+  <rect x="228" y="306" width="567" height="409" rx="55" fill="#00181e" opacity=".7" filter="url(#shadow)"/>
+  <rect x="228" y="285" width="568" height="401" rx="54" fill="url(#metal)"/>
+  <rect x="254" y="311" width="516" height="348" rx="32" fill="url(#screen)"/>
+  <path d="M415 312H285Q255 312 255 346V613L558 312Z" fill="#cff" opacity=".046"/>
+  <path d="M251 486H773M512 317V648" stroke="#5af4d1" stroke-width="2.5" opacity=".29"/>
+  <circle cx="512" cy="486" r="133" fill="#37c3a2" opacity=".11" stroke="#35f2ce" stroke-width="3"/>
+  <circle cx="512" cy="486" r="117" fill="#00504e" stroke="#59e5c8" stroke-width="5"/>
+  <path d="M450 488L494 533L579 439" fill="none" stroke="#f4fffb" stroke-width="37" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M174 678Q174 668 185 668H839Q850 668 850 678Q850 724 799 730H225Q174 724 174 678Z" fill="url(#shine)"/>
+  <path d="M444 668H580Q578 688 562 688H462Q446 688 444 668Z" fill="#70aaa8"/>
+  <path d="M215 724H809" stroke="#8ed6cd" opacity=".7" stroke-width="5" stroke-linecap="round"/>
+</svg>

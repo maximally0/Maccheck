@@ -129,7 +129,9 @@ public struct SellerInfo: Codable, Equatable, Sendable {
             guard actual.contains("macbook") else { return nil }
             let families = ["air", "pro", "neo"]
             guard spec.filter(families.contains) == actual.prefix(2).filter(families.contains) else { return false }
-            for n in spec where n.first?.isNumber == true {
+            for raw in spec where raw.first?.isNumber == true {
+                // Apple uses a nominal 13, 14, 15 or 16-inch class for fractional panel diagonals.
+                let n = String(raw.split(separator: ".").first ?? raw[...])
                 if !actual.contains(n) {
                     let hasValue = actual.contains { $0.first?.isNumber == true && (($0.count == 4) == (n.count == 4)) }
                     return hasValue ? false : nil

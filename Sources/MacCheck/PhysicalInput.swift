@@ -1,18 +1,37 @@
 import SwiftUI
 import AppKit
+import MacCheckCore
 
 struct PhysicalKeyboardTool: View {
     @StateObject private var session = KeySession()
+    @State private var layout = PhysicalKeyboardLayout.ansi
 
     var body: some View {
+        let rows = layout.rows
+        let visible = Set(rows.flatMap { $0.map(\.id) })
+        let extras = session.seen.subtracting(visible).count
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("Keyboard map", systemImage: "keyboard").font(.headline)
+                Picker("Physical layout", selection: Binding(
+                    get: { layout },
+                    set: { value in
+                        session.stop()
+                        layout = value
+                    }
+                )) {
+                    ForEach(PhysicalKeyboardLayout.allCases, id: \.self) { type in
+                        Text(type.rawValue).tag(type)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 93)
+                .help("Choose ANSI for a wide Return key, ISO for a short left Shift, or JIS for Japanese input keys.")
                 Spacer()
-                Text("\(session.seen.count) distinct keys")
+                Text("\(session.seen.count - extras) keys lit")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                Button("Clear") { session.seen.removeAll() }
+                Button("Clear") { session.clear() }
                     .disabled(session.seen.isEmpty)
                 Button(session.active ? "Stop" : "Test keys") { session.toggle() }
                     .buttonStyle(.borderedProminent)
@@ -20,22 +39,25 @@ struct PhysicalKeyboardTool: View {
 
             Text(session.active
                  ? "Tap one key at a time. Press Esc to finish. Avoid typing passwords or shortcuts."
-                 : "Click the map to start. Highlights show physical key positions while this view has focus.")
+                 : "Choose ANSI for a wide Return key, ISO for a short left Shift or JIS for Japanese input keys. Click the map to start.")
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(.secondary)
 
             VStack(spacing: 4) {
-                ForEach(KeyLayout.rows.indices, id: \.self) { i in
-                    KeyRow(keys: KeyLayout.rows[i], seen: session.seen)
+                ForEach(rows.indices, id: \.self) { i in
+                    KeyRow(keys: rows[i], seen: session.seen, down: session.down)
                 }
             }
             .padding(7)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(session.active ? Color.accentColor : Color.secondary.opacity(0.15), lineWidth: 2))
-            .overlay(KeyReceiver(session: session))
+            .overlay(KeyReceiver(session: session).frame(maxWidth: .infinity, maxHeight: .infinity))
 
-            Text("US layout reference. Some keys differ by region. Extra key codes count even when absent on this map. macOS can reserve function keys and shortcuts. No text, key order or key map is saved.")
+            if extras > 0 {
+                Text("Additional key codes outside this layout · \(extras)").font(.caption)
+            }
+            Text("Positions are approximate. Legends vary by language. Hold Fn or the globe key to try F1–F12, including on a Touch Bar. macOS may reserve keys. No text, key order or map is saved.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -47,6 +69,7 @@ struct PhysicalKeyboardTool: View {
 @MainActor
 private final class KeySession: ObservableObject {
     @Published var seen: Set<UInt16> = []
+    @Published var down: Set<UInt16> = []
     @Published var active = false
     weak var target: KeyTarget?
 
@@ -55,6 +78,10 @@ private final class KeySession: ObservableObject {
     }
 
     func stop() { target?.stop() }
+    func clear() {
+        down.removeAll()
+        seen.removeAll()
+    }
 }
 
 // Only this focused NSView receives events. No event tap, local monitor, global monitor
@@ -79,7 +106,7 @@ private final class KeyTarget: NSView {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         if let window {
-            NotificationCenter.default.addObserver(self, selector: #selector(stop),
+            NotificationCenter.default.addObserver(self, selector: #selector(didLoseKeyWindow(_:)),
                                                    name: NSWindow.didResignKeyNotification, object: window)
         } else {
             armed = false
@@ -94,7 +121,9 @@ private final class KeyTarget: NSView {
         if !window.makeFirstResponder(self) { armed = false }
     }
 
-    @objc func stop() {
+    @objc private func didLoseKeyWindow(_ notification: Notification) { stop() }
+
+    func stop() {
         if window?.firstResponder === self { window?.makeFirstResponder(nil) }
         armed = false
         session?.active = false
@@ -108,71 +137,93 @@ private final class KeyTarget: NSView {
 
     override func resignFirstResponder() -> Bool {
         armed = false
+        session?.down.removeAll()
         session?.active = false
         return true
     }
 
+    private var canReceiveInput: Bool {
+        armed && window?.isKeyWindow == true && window?.firstResponder === self &&
+            !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+    }
+
     override func keyDown(with event: NSEvent) {
-        guard armed, window?.isKeyWindow == true else { return }
+        guard canReceiveInput else { stop(); return }
+        guard !event.isARepeat else { return }
         session?.seen.insert(event.keyCode)
+        session?.down.insert(event.keyCode)
         if event.keyCode == 53 { stop() }
     }
 
+    override func keyUp(with event: NSEvent) {
+        if armed { session?.down.remove(event.keyCode) }
+    }
+
     override func flagsChanged(with event: NSEvent) {
-        guard armed, window?.isKeyWindow == true else { return }
+        guard canReceiveInput else { stop(); return }
         session?.seen.insert(event.keyCode)
     }
 }
 
-private struct DiagramKey: Identifiable {
-    let id: UInt16
-    let name: String
-    let units: CGFloat
-    init(_ id: UInt16, _ name: String, _ units: CGFloat = 1) {
-        self.id = id
-        self.name = name
-        self.units = units
+#if DEBUG
+/// Exercise only the visible, in-process responder in a CI build. No event enters
+/// the application or system event queue. No fake measurements or responses are saved.
+@MainActor
+enum PhysicalCaptureSupport {
+    static let showKeyboardRequest = Notification.Name("MacCheck.Debug.ShowKeyboard")
+
+    static func showKeyboard() {
+        guard ProcessInfo.processInfo.environment["CI"] == "true" else { return }
+        NotificationCenter.default.post(name: showKeyboardRequest, object: nil)
+    }
+
+    static func checkKeyResponses(in root: NSView) -> Bool {
+        func findKeyTarget(_ view: NSView) -> KeyTarget? {
+            if let target = view as? KeyTarget { return target }
+            for child in view.subviews {
+                if let target = findKeyTarget(child) { return target }
+            }
+            return nil
+        }
+        guard ProcessInfo.processInfo.environment["CI"] == "true",
+              let target = findKeyTarget(root), let session = target.session,
+              let window = target.window, window.isKeyWindow, session.seen.isEmpty else { return false }
+
+        func event(_ code: UInt16, _ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                             context: nil, characters: "", charactersIgnoringModifiers: "",
+                             isARepeat: false, keyCode: code)
+        }
+
+        guard let q = event(12, .keyDown), let up = event(12, .keyUp),
+              let f1 = event(122, .keyDown), let escape = event(53, .keyDown) else { return false }
+        defer {
+            target.stop()
+            session.clear()
+        }
+        target.keyDown(with: q)
+        guard session.seen.isEmpty else { return false }
+        target.start()
+        guard window.firstResponder === target, session.active else { return false }
+        target.keyDown(with: q)
+        guard session.seen == [12], session.down == [12] else { return false }
+        target.keyUp(with: up)
+        guard session.down.isEmpty, session.seen == [12] else { return false }
+        target.keyDown(with: f1)
+        target.keyDown(with: escape)
+        guard !session.active, session.seen == [12, 122, 53] else { return false }
+        session.clear()
+        target.keyDown(with: q)
+        return session.seen.isEmpty
     }
 }
-
-private enum KeyLayout {
-    // macOS virtual key codes for an ANSI reference keyboard. Touch ID and power
-    // are managed by the OS. Neither appears as a required key on this diagram.
-    static let rows: [[DiagramKey]] = [
-        [
-            .init(53,"esc",1.3), .init(122,"F1"), .init(120,"F2"), .init(99,"F3"), .init(118,"F4"),
-            .init(96,"F5"), .init(97,"F6"), .init(98,"F7"), .init(100,"F8"), .init(101,"F9"),
-            .init(109,"F10"), .init(103,"F11"), .init(111,"F12")
-        ],
-        [
-            .init(50,"~"), .init(18,"1"), .init(19,"2"), .init(20,"3"), .init(21,"4"), .init(23,"5"),
-            .init(22,"6"), .init(26,"7"), .init(28,"8"), .init(25,"9"), .init(29,"0"), .init(27,"−"),
-            .init(24,"="), .init(51,"delete",1.7)
-        ],
-        [
-            .init(48,"tab",1.45), .init(12,"Q"), .init(13,"W"), .init(14,"E"), .init(15,"R"), .init(17,"T"),
-            .init(16,"Y"), .init(32,"U"), .init(34,"I"), .init(31,"O"), .init(35,"P"), .init(33,"["),
-            .init(30,"]"), .init(42,"\\",1.25)
-        ],
-        [
-            .init(57,"caps",1.85), .init(0,"A"), .init(1,"S"), .init(2,"D"), .init(3,"F"), .init(5,"G"),
-            .init(4,"H"), .init(38,"J"), .init(40,"K"), .init(37,"L"), .init(41,";"), .init(39,"'"),
-            .init(36,"return",1.85)
-        ],
-        [
-            .init(56,"shift",2.35), .init(6,"Z"), .init(7,"X"), .init(8,"C"), .init(9,"V"), .init(11,"B"),
-            .init(45,"N"), .init(46,"M"), .init(43,","), .init(47,"."), .init(44,"/"), .init(60,"shift",2.35)
-        ],
-        [
-            .init(63,"fn"), .init(59,"⌃"), .init(58,"⌥"), .init(55,"⌘",1.25), .init(49,"space",5.2),
-            .init(54,"⌘",1.25), .init(61,"⌥"), .init(123,"←"), .init(126,"↑"), .init(125,"↓"), .init(124,"→")
-        ]
-    ]
-}
+#endif
 
 private struct KeyRow: View {
-    let keys: [DiagramKey]
+    let keys: [KeyPosition]
     let seen: Set<UInt16>
+    let down: Set<UInt16>
 
     var body: some View {
         GeometryReader { geometry in
@@ -181,17 +232,18 @@ private struct KeyRow: View {
             HStack(spacing: 4) {
                 ForEach(keys) { key in
                     let pressed = seen.contains(key.id)
+                    let held = down.contains(key.id)
                     Text(key.name)
                         .font(.system(size: 11, weight: pressed ? .bold : .regular))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(width: width * key.units, height: 24)
                         .foregroundColor(pressed ? .primary : .secondary)
-                        .background(pressed ? Color.accentColor.opacity(0.25) : Color(nsColor: .controlBackgroundColor),
+                        .background(pressed ? Color.accentColor.opacity(held ? 0.55 : 0.22) : Color(nsColor: .controlBackgroundColor),
                                     in: RoundedRectangle(cornerRadius: 4))
                         .overlay(RoundedRectangle(cornerRadius: 4)
-                            .stroke(pressed ? Color.accentColor : Color.primary.opacity(0.1)))
-                        .accessibilityLabel("\(key.name) \(pressed ? "registered" : "untested")")
+                            .stroke(pressed ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: held ? 2 : 1))
+                        .accessibilityLabel("\(key.name) \(held ? "down" : pressed ? "registered" : "untested")")
                 }
             }
         }
@@ -218,6 +270,7 @@ struct PhysicalTrackpadTool: View {
                 .fixedSize(horizontal: false, vertical: true)
             PadReceiver { action in observed.insert(action) }
                 .id(resetToken)
+                .frame(maxWidth: .infinity)
                 .frame(height: 167)
                 .background(Color.primary.opacity(0.025))
                 .clipShape(RoundedRectangle(cornerRadius: 10))

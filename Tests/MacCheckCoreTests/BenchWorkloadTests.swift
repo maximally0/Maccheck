@@ -114,6 +114,9 @@ final class BenchWorkloadTests: XCTestCase {
             let findings = session.run(preflightSeconds: 0) {
                 try BenchStorage.withPrivateFile(in: folder) { fd in
                     XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+                    #if os(macOS)
+                    XCTAssertEqual(fcntl(fd, F_NOCACHE, 1), 0)
+                    #endif
                     try BenchStorage.exercise(session, file: fd, plan: plan)
                     XCTAssertEqual(lseek(fd, 0, SEEK_END), off_t(plan.fileSize))
                 }
@@ -147,7 +150,8 @@ final class BenchWorkloadTests: XCTestCase {
         let stats = BenchSystem.memoryStats()
         XCTAssertGreaterThan(stats.total, 0)
         if let free = stats.freeAndInactive { XCTAssertLessThanOrEqual(free, stats.total) }
-        let snapshot = BenchSnapshot.capture()
+        let monitor = BenchPressureMonitor()
+        let snapshot = monitor.capture()
         if let percentage = snapshot.percent { XCTAssertTrue((0...100).contains(percentage)) }
         _ = BenchSystem.cpuTicks()
         _ = BenchSystem.clockMHz()

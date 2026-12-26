@@ -8,6 +8,7 @@ struct PhysicalView: View {
     @Binding var codes: String
     let appleSilicon: Bool
     let section: ManualSection
+    var active: Check? = nil
 
     @State private var physicalGroup = ManualGroup.body
     @State private var ownershipGroup = ManualGroup.documents
@@ -21,7 +22,7 @@ struct PhysicalView: View {
 
     var body: some View {
         if section == .appleDiagnostics {
-            AppleTestGuide(codes: $codes, appleSilicon: appleSilicon)
+            AppleTestGuide(codes: $codes, appleSilicon: appleSilicon, unsafe: unsafe, running: active != nil)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -48,6 +49,11 @@ struct PhysicalView: View {
                 }
                 .id(group)
             }
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: PhysicalCaptureSupport.showKeyboardRequest)) { _ in
+                if section == .physical { physicalGroup = .keyboard }
+            }
+            #endif
         }
     }
 
@@ -89,6 +95,12 @@ struct PhysicalView: View {
             BuyerNotice(title: "Stop using this Mac",
                         bodyText: "Shut it down safely. Do not charge or continue testing a potentially unsafe Mac. Arrange professional service.",
                         symbol: "exclamationmark.triangle.fill", color: .red)
+        } else if let active, active.isWorkload || active == .filesystem {
+            BuyerNotice(title: "\(active.title) in progress",
+                        bodyText: active == .discharge
+                        ? "Keep the Mac idle and unplugged. Leave the screen brightness steady until the test ends. Interactive tools resume afterward."
+                        : "You can record earlier observations. Wait for the scan to finish before changing power, closing the lid, resetting the Mac or using interactive tools.",
+                        symbol: "clock")
         } else {
             switch group {
             case .body:
@@ -124,7 +136,7 @@ struct PhysicalView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     BuyerNotice(title: "Keep accounts private",
                                 bodyText: "Only the seller should remove their account. Give them privacy when they enter passwords. Export before any restart. Never bypass a lock.",
-                                symbol: "person.badge.shield.checkmark")
+                                symbol: "lock.shield")
                     AppleWebLink("Apple’s Activation Lock guide", "https://support.apple.com/en-us/102541")
                 }
             case .setup:
@@ -300,6 +312,8 @@ private extension Status {
 private struct AppleTestGuide: View {
     @Binding var codes: String
     let appleSilicon: Bool
+    let unsafe: Bool
+    let running: Bool
     @State private var chosenPlatform: Bool?
 
     private var silicon: Bool { chosenPlatform ?? appleSilicon }
@@ -310,17 +324,27 @@ private struct AppleTestGuide: View {
                 Text("Apple Diagnostics")
                     .font(.largeTitle.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text("Apple’s hardware tests run at startup, outside MacCheck. Run them first if possible. Otherwise, export the report before shutting down and reopen its report.json after restarting.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Picker("Startup instructions", selection: Binding(get: { silicon }, set: { chosenPlatform = $0 })) {
-                    Text("Apple silicon").tag(true)
-                    Text("Intel").tag(false)
+                if unsafe {
+                    BuyerNotice(title: "Stop using this Mac",
+                                bodyText: "Do not charge, restart or continue testing. Shut down safely and arrange professional service.",
+                                symbol: "exclamationmark.triangle.fill", color: .red)
+                } else if running {
+                    BuyerNotice(title: "A MacCheck scan is running",
+                                bodyText: "Finish or cancel it, then export your report before restarting for Apple Diagnostics.",
+                                symbol: "clock")
+                } else {
+                    Text("Apple’s hardware tests run at startup, outside MacCheck. Run them first if possible. Otherwise, export the report before shutting down and reopen its report.json after restarting.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Picker("Startup instructions", selection: Binding(get: { silicon }, set: { chosenPlatform = $0 })) {
+                        Text("Apple silicon").tag(true)
+                        Text("Intel").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 320)
+                    guide
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 320)
-                guide
                 Divider()
                 entry
                 Divider()
@@ -371,7 +395,13 @@ private struct AppleTestGuide: View {
     private var entry: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Codes you witnessed").font(.title3.weight(.semibold))
-            TextField("Separate reference codes with spaces or commas", text: $codes)
+            TextField("Separate reference codes with spaces or commas", text: Binding(
+                get: { codes }, set: { value in
+                    guard value.utf8.count > 512 else { codes = value; return }
+                    // Do not silently turn the end of a pasted warning into a clean result.
+                    let warning = ManualCatalog.unsafeToRun(responses: [:], codes: value) ? "PPT005 " : ""
+                    codes = warning + String(decoding: value.utf8.prefix(498), as: UTF8.self) + " …"
+                }))
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.body, design: .monospaced))
                 .controlSize(.large)

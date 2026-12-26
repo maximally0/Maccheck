@@ -9,16 +9,32 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+  verify:
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: swift --version && swift test
-      - run: swift build -c release --product MacCheck
+      - name: Swift tests and independent ZIP check
+        run: |
+          swift --version
+          MACCHECK_FIXTURE_EXPORT="$RUNNER_TEMP/fixture.zip" swift test
+          /usr/bin/unzip -tq "$RUNNER_TEMP/fixture.zip"
+      - name: Capture native views
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          MACCHECK_CAPTURE_DIRECTORY="$RUNNER_TEMP/screens" MACCHECK_CAPTURE_ICON="$PWD/Resources/AppIcon.png" "$(swift build --show-bin-path)/MacCheck"
+        timeout-minutes: 2
+      - name: Upload native screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: maccheck-screens
+          path: ${{ runner.temp }}/screens/*.png
+          if-no-files-found: error
+      - name: Verify both release architectures
+        run: |
+          for arch in x86_64 arm64; do
+            swift build -c release --product MacCheck --arch "$arch"
+            xcrun lipo -verify_arch "$arch" "$(swift build -c release --arch "$arch" --show-bin-path)/MacCheck"
+          done

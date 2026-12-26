@@ -95,7 +95,10 @@ enum BenchMemory {
                                         source: session.source))
         let copyStart = BenchClock.seconds
         let half = bytes / 2
-        let second = words.advanced(by: count / 2)
+        // Use different page offsets so the system cannot satisfy a large copy by remapping whole pages.
+        let offset = 64
+        let payload = half - offset
+        let second = words.advanced(by: count / 2 + offset / MemoryLayout<UInt64>.size)
         var samples = [Double]()
         repeat {
             let window = BenchClock.seconds
@@ -104,13 +107,13 @@ enum BenchMemory {
             repeat {
                 try session.poll()
                 words[0] &+= 1
-                words[count / 2 - 1] &-= 1
-                seconds += timedCopy(from: words, to: second, bytes: half)
-                guard memcmp(words, second, half) == 0 else { throw BenchStop.mismatch("Memory copy") }
+                words[payload / MemoryLayout<UInt64>.size - 1] &-= 1
+                seconds += timedCopy(from: words, to: second, bytes: payload)
+                guard memcmp(words, second, payload) == 0 else { throw BenchStop.mismatch("Memory copy") }
                 copies += 1
             } while BenchClock.seconds < min(window + 0.25, end)
             if seconds > 0 {
-                let rate = Double(copies) * Double(half) / seconds / 1_073_741_824
+                let rate = Double(copies) * Double(payload) / seconds / 1_073_741_824
                 samples.append(rate)
                 session.sample("Memory copy", rate, "GiB/s")
             }
@@ -118,7 +121,8 @@ enum BenchMemory {
             session.progress(0.3 + 0.7 * progress, "Copying and checking \(half / mib) MiB blocks")
         } while BenchClock.seconds < end
         try session.metric("memory.bandwidth", "Memory copy", "GiB/s", samples,
-                           method: "Single-thread memcpy payload speed. Includes cache effects, excludes verification.")
+                           method: "Single-thread memcpy of \(payload) bytes. Includes cache effects, excludes verification.",
+                           workingSetBytes: bytes)
     }
 
     @inline(never)

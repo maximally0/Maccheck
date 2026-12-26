@@ -40,6 +40,7 @@ struct BenchSeries {
     }
 
     var summary: String {
+        if values.count == 1 { return "One sample. No consistency comparison available." }
         var text = "Median of \(values.count) samples. Relative SD \(BenchFormat.number(variability))%."
         if let change {
             let sign = change > 0 ? "+" : ""
@@ -60,11 +61,15 @@ struct BenchConfiguration: Equatable, Codable {
     let cpuCores: String
     let performanceCores: String
     let efficiencyCores: String
+    let superCores: String
+    let processArchitecture: String
     let activeThreads: Int
     let gpuCores: String
     let selectedGPU: String?
     let memory: String
     let storage: String
+    let storageModel: String?
+    let workingSetBytes: Int?
     let cooling: String
     let power: String
     let lowPowerMode: String
@@ -73,7 +78,8 @@ struct BenchConfiguration: Equatable, Codable {
     let build: String
     let background: String
 
-    init?(context: RunContext, initial: BenchSnapshot, backgroundCPU: Double?, selectedGPU: String?) {
+    init?(context: RunContext, initial: BenchSnapshot, backgroundCPU: Double?, selectedGPU: String?,
+          workingSetBytes: Int? = nil) {
         guard let backgroundCPU, (0...100).contains(backgroundCPU),
               initial.thermal != .unavailable, initial.onAC != nil, initial.lowPower != nil else { return nil }
         func value(_ id: String) -> String? {
@@ -89,8 +95,13 @@ struct BenchConfiguration: Equatable, Codable {
               let build = value("hardware.build") else { return nil }
 
         let intel = architecture == "x86_64"
-        guard let performance = intel ? "n/a" : value("hardware.performance"),
-              let efficiency = intel ? "n/a" : value("hardware.efficiency"),
+        let perf = value("hardware.performance")
+        let efficiency = value("hardware.efficiency")
+        let superCount = value("hardware.super")
+        let appleClusters = [perf, efficiency, superCount].compactMap { $0 }.compactMap(Int.init)
+        guard let total = Int(cpu), total > 0, total <= 4096 else { return nil }
+        guard intel || (architecture == "arm64" && appleClusters.count >= 2 &&
+                        appleClusters.allSatisfy { (1...4096).contains($0) } && appleClusters.reduce(0, +) == total),
               let gpu = intel ? "n/a" : value("hardware.gpu") else { return nil }
 
         benchmarkVersion = BenchmarkEngine.version
@@ -99,13 +110,23 @@ struct BenchConfiguration: Equatable, Codable {
         self.chip = chip
         self.architecture = architecture
         cpuCores = cpu
-        performanceCores = performance
-        efficiencyCores = efficiency
+        performanceCores = intel ? "n/a" : (perf ?? "0")
+        efficiencyCores = intel ? "n/a" : (efficiency ?? "0")
+        superCores = intel ? "n/a" : (superCount ?? "0")
+        #if arch(arm64)
+        processArchitecture = "arm64"
+        #elseif arch(x86_64)
+        processArchitecture = "x86_64"
+        #else
+        processArchitecture = "other"
+        #endif
         activeThreads = ProcessInfo.processInfo.activeProcessorCount
         gpuCores = gpu
         self.selectedGPU = selectedGPU
         self.memory = memory
         self.storage = storage
+        storageModel = value("storage.model")
+        self.workingSetBytes = workingSetBytes
         self.cooling = cooling
         power = initial.powerLabel
         lowPowerMode = initial.lowPowerLabel
@@ -155,6 +176,7 @@ struct BenchDatabase {
               config.thermal == "Nominal", config.lowPowerMode == "Off", observed.isFinite, observed > 0 else {
             return unavailable("Missing configuration, busy system, power saving, thermal pressure or changing conditions.")
         }
+        if area == .gpu && config.selectedGPU == nil { return unavailable("Selected GPU identity unavailable.") }
         let matching = records.filter { $0.metric == id && $0.unit == unit && $0.configuration == config && $0.isUsable }
         guard matching.count == 1, let record = matching.first else {
             return unavailable("No single qualified cohort with the exact hardware, OS build and test conditions.")

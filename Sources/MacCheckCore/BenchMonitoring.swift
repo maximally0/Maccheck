@@ -1,6 +1,9 @@
 import Foundation
+import CoreFoundation
 #if os(macOS)
 import Darwin
+import IOKit.pwr_mgt
+import Dispatch
 #endif
 
 /// Rates use uptime, so date/time changes cannot inflate measured throughput.
@@ -44,6 +47,71 @@ enum BenchPressure: UInt32 {
     }
 }
 
+#if os(macOS)
+/// Latch brief pressure spikes even when a kernel pressure counter is unavailable.
+/// This source lasts only for the current workload and writes no persistent state.
+final class BenchPressureMonitor: @unchecked Sendable {
+    private let lock = NSLock()
+    private var event = BenchPressure.unavailable
+    private let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical],
+                                                                 queue: .global(qos: .userInitiated))
+
+    init() {
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            let observed = self.source.data
+            self.lock.lock()
+            if observed.contains(.critical) { self.event = .critical }
+            else if observed.contains(.warning) && self.event != .critical { self.event = .warning }
+            self.lock.unlock()
+        }
+        source.activate()
+    }
+
+    deinit { source.cancel() }
+
+    func capture() -> BenchSnapshot {
+        var current = BenchSnapshot.capture()
+        lock.lock()
+        if event.rawValue > current.pressure.rawValue { current.pressure = event }
+        lock.unlock()
+        return current
+    }
+}
+#endif
+
+/// Percent limits from the public power management API. They do not represent GHz.
+struct BenchCPULimits: Equatable {
+    var speed: Int?
+    var scheduler: Int?
+    var available: Int?
+
+    init(_ dictionary: [String: Any] = [:]) {
+        func integer(_ key: String, in range: ClosedRange<Int>) -> Int? {
+            guard let number = dictionary[key] as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let value = Int(number.stringValue), range.contains(value) else { return nil }
+            return value
+        }
+        speed = integer("CPU_Speed_Limit", in: 0...100)
+        scheduler = integer("CPU_Scheduler_Limit", in: 0...100)
+        available = integer("CPU_Available_CPUs", in: 1...4096)
+    }
+
+    var restricted: Bool { (speed ?? 100) < 100 || (scheduler ?? 100) < 100 }
+
+    static func capture() -> Self {
+        #if os(macOS)
+        var raw: Unmanaged<CFDictionary>?
+        let result = IOPMCopyCPUPowerStatus(&raw)
+        if let dictionary = raw?.takeRetainedValue() as? [String: Any], result == 0 {
+            return Self(dictionary)
+        }
+        #endif
+        return Self()
+    }
+}
+
 struct BenchSnapshot {
     var thermal: BenchThermal = .unavailable
     var pressure: BenchPressure = .unavailable
@@ -54,6 +122,7 @@ struct BenchSnapshot {
     var batteryC: Double?
     var currentMA: Double?
     var voltageMV: Double?
+    var limits = BenchCPULimits()
 
     var powerLabel: String { onAC.map { $0 ? "AC" : "Battery" } ?? "Unknown" }
     var lowPowerLabel: String { lowPower.map { $0 ? "On" : "Off" } ?? "Unknown" }
@@ -94,7 +163,8 @@ struct BenchSnapshot {
         return Self(thermal: thermal, pressure: BenchSystem.memoryPressure(),
                     lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, onAC: battery?.onAC,
                     charging: battery?.charging, percent: battery?.percent, batteryC: battery?.temperatureC,
-                    currentMA: battery?.currentMA, voltageMV: battery?.voltageMV)
+                    currentMA: battery?.currentMA, voltageMV: battery?.voltageMV,
+                    limits: BenchCPULimits.capture())
         #else
         return Self()
         #endif

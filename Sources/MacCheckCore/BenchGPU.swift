@@ -132,8 +132,9 @@ final class BenchGPU {
         } catch {
             throw BenchStop.inconclusive("Metal could not prepare the test shaders. Check the OS and GPU support.")
         }
-        session.selectedGPU = device.name
-        session.findings.append(Finding("gpu.device", .gpu, "Metal device", device.name,
+        let name = ProbeValue.token(device.name, #"(?:Apple [MA]\d{1,3}(?: Pro| Max| Ultra| Extreme| Fusion)?|(?:Intel|AMD|NVIDIA|ATI) [a-zA-Z0-9 ()@.+\-]{2,100})"#)
+        session.selectedGPU = name
+        session.findings.append(Finding("gpu.device", .gpu, "Metal device", name ?? "Default Metal GPU",
                                         detail: "Default device only. On dual-GPU Macs the other device is untested.",
                                         source: "Metal"))
         let total = seconds ?? Check.gpu.estimate(session.context.mode)

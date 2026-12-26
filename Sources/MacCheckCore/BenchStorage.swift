@@ -69,15 +69,17 @@ enum BenchStorage {
         let path = directory.appendingPathComponent("maccheck-\(UUID().uuidString).tmp").path
         let fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
         guard fd >= 0 else { throw BenchStop.io("open", errno) }
-        defer { _ = close(fd) }
-        guard unlink(path) == 0 else {
+        var closed = false
+        defer { if !closed { _ = close(fd) } }
+        if unlink(path) != 0 {
             let code = errno
             // No diagnostic data has been written. Only retry interruption of this exact call.
             if code != EINTR || unlink(path) != 0 { throw BenchStop.io("unlink", code) }
-            try body(fd)
-            return
         }
         try body(fd)
+        let result = close(fd)
+        closed = true
+        if result != 0 { throw BenchStop.io("close", errno) }
     }
 
     private static func alignedBlock() throws -> UnsafeMutableRawPointer {
@@ -205,7 +207,7 @@ enum BenchStorage {
         try session.metric("storage.randomWrite", "Random write", "MiB/s", randWrite, method: random + " Includes fsync.")
         for (action, latencies) in [("read", readLatency), ("write", writeLatency)] {
             let sorted = latencies.sorted()
-            let median = sorted[sorted.count / 2]
+            let median = (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
             let p95 = sorted[Int(ceil(0.95 * Double(sorted.count))) - 1]
             let value = "p50 \(BenchFormat.number(median, 3)) ms · p95 \(BenchFormat.number(p95, 3)) ms"
             session.findings.append(Finding("storage.\(action).latency", .storage, "Random \(action) latency", value,

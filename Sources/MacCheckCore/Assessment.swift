@@ -100,7 +100,7 @@ public struct Assessment: Codable, Equatable, Sendable {
         let required = ManualCatalog.items.filter(\.required)
         outstandingOwnership = required.filter { !verified.contains("manual.\($0.id)") }.map(\.title)
         let restrictions = findings.filter { f in
-            (f.critical && f.status.needsReview) ||
+            f.critical ||
             (f.status == .failed && [.cpu, .gpu, .memory, .storage, .hardware].contains(f.area))
         }
         critical = restrictions.map { "\($0.title) — \($0.value)" }
@@ -135,7 +135,7 @@ public struct Assessment: Codable, Equatable, Sendable {
             "hardware.identifier", "hardware.chip", "hardware.memory", "storage.capacity",
             "battery.health", "battery.cycles", "battery.condition", "cpu.validation",
             "gpu.validation", "memory.patterns", "storage.sequentialRead", "storage.sequentialWrite",
-            "storage.randomRead", "storage.randomWrite", "thermal.cpu", "thermal.gpu"
+            "storage.randomRead", "storage.randomWrite", "storage.validation", "thermal.cpu", "thermal.gpu"
         ]
         let handsOn: Set<String> = [
             "swelling", "wet", "liquid", "hinge", "chassis", "sleep", "glass", "pixels",

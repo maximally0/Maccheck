@@ -37,7 +37,7 @@ struct PhysicalDisplayTool: View {
             Button {
                 presenter.open(.motion)
             } label: {
-                Label("Start moving pattern", systemImage: "play.circle")
+                Label("Start moving pattern · 30 s", systemImage: "play.circle")
             }
             .help("Press Escape to stop. This pattern is separate from the static colors.")
         }
@@ -113,7 +113,7 @@ private final class TestPanelWindow: NSWindow {
 private final class TestPanelSurface: NSView {
     var closePanel: (() -> Void)?
     private var pattern = PanelPattern.white
-    private var started = Date.timeIntervalSinceReferenceDate
+    private var started = ProcessInfo.processInfo.systemUptime
     private var timer: Timer?
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { true }
@@ -124,14 +124,20 @@ private final class TestPanelSurface: NSView {
         setAccessibilityLabel("\(value.rawValue) display test. Press Escape to close.")
         needsDisplay = true
         if value == .motion {
-            started = Date.timeIntervalSinceReferenceDate
-            let clock = Timer(timeInterval: 1.0 / 30, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
+            started = ProcessInfo.processInfo.systemUptime
+            let clock = Timer(timeInterval: 1.0 / 30, target: self, selector: #selector(tick(_:)), userInfo: nil, repeats: true)
             timer = clock
             RunLoop.main.add(clock, forMode: .common)
         }
     }
 
-    @objc private func tick() { needsDisplay = true }
+    @objc private func tick(_ timer: Timer) {
+        if ProcessInfo.processInfo.systemUptime - started >= 30 {
+            closePanel?()
+        } else {
+            needsDisplay = true
+        }
+    }
 
     func stopMotion() {
         timer?.invalidate()
@@ -180,8 +186,8 @@ private final class TestPanelSurface: NSView {
     private func drawMotion() {
         NSColor(white: 0.11, alpha: 1).setFill()
         NSBezierPath(rect: bounds).fill()
-        let elapsed = Date.timeIntervalSinceReferenceDate - started
-        let stroke = max(1, 1 / (window?.backingScaleFactor ?? 1))
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        let stroke = 1 / max(1, window?.backingScaleFactor ?? 1)
         let row = bounds.height / 4
         for (i, color) in [NSColor.systemTeal, .systemOrange, .systemBlue].enumerated() {
             let y = row * CGFloat(i + 1)

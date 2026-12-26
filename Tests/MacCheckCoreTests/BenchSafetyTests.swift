@@ -96,6 +96,23 @@ final class BenchSafetyTests: XCTestCase {
         XCTAssertNil(previous.utilization(since: previous))
     }
 
+    func testCPULimitsRespectTypesAndPowerSaving() {
+        let invalid = BenchCPULimits(["CPU_Speed_Limit": true, "CPU_Scheduler_Limit": -1, "CPU_Available_CPUs": "3"])
+        XCTAssertNil(invalid.speed)
+        XCTAssertNil(invalid.scheduler)
+        XCTAssertNil(invalid.available)
+        let values = BenchCPULimits(["CPU_Speed_Limit": 80, "CPU_Scheduler_Limit": 100, "CPU_Available_CPUs": 4])
+        XCTAssertTrue(values.restricted)
+        var power = BenchFixture.battery
+        power.lowPower = true
+        power.limits = values
+        let run = BenchSession(.cpu, context: RunContext(), capture: { power })
+        let results = run.run(preflightSeconds: 0) {}
+        XCTAssertEqual(results.first { $0.id == "thermal.cpu.speed" }?.status, .info)
+        XCTAssertEqual(results.first { $0.id == "thermal.cpu.available" }?.value, "4 minimum")
+        XCTAssertFalse(results.contains { $0.critical })
+    }
+
     func testDischargeRequiresHeadroomAndConfirmedUnpluggedPower() {
         for state in [BenchFixture.normal, BenchSnapshot(), BenchSnapshot(onAC: false, charging: true, percent: 80),
                       BenchSnapshot(onAC: false, charging: false, percent: 30)] {
@@ -131,6 +148,10 @@ final class BenchSafetyTests: XCTestCase {
         XCTAssertNil(BenchEndurance(samples: Array(readings.dropLast()), stable: true))
         XCTAssertNil(BenchEndurance(samples: BenchFixture.trace(drop: 2), stable: true))
         XCTAssertNil(BenchEndurance(samples: BenchFixture.trace(drop: 16), stable: true))
+        let plateau = readings.enumerated().map { index, sample in
+            BenchBatteryReading(seconds: sample.seconds, percent: 80 - Double(min(index, 4)), watts: nil)
+        }
+        XCTAssertNil(BenchEndurance(samples: plateau, stable: true))
         var gap = readings
         gap.removeSubrange(20...26)
         XCTAssertNil(BenchEndurance(samples: gap, stable: true))

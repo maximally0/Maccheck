@@ -55,13 +55,24 @@ final class BenchReferenceTests: XCTestCase {
     func testEveryHardwareAndBuildDimensionMustMatch() throws {
         let database = try BenchDatabase(records: [record()])
         for key in context().prior.map(\.id) {
-            let machine = try configuration(context(replacing: key))
+            let machine = BenchConfiguration(context: context(replacing: key), initial: BenchFixture.normal,
+                                             backgroundCPU: 10, selectedGPU: "fixture-GPU")
             XCTAssertEqual(compare(database, machine).status, .inconclusive, "Mismatched \(key) ignored")
         }
         XCTAssertNil(BenchConfiguration(context: RunContext(), initial: BenchFixture.normal,
                                         backgroundCPU: 1, selectedGPU: nil))
         XCTAssertNil(BenchConfiguration(context: context(), initial: BenchSnapshot(),
                                         backgroundCPU: 1, selectedGPU: nil))
+    }
+
+    func testNamedAppleCPUClustersMustAccountForAllCores() throws {
+        let withSuper = context().prior.filter { $0.id != "hardware.efficiency" } +
+            [Finding("hardware.super", .hardware, "Fixture super cores", "4")]
+        let resolved = try configuration(RunContext(prior: withSuper))
+        XCTAssertEqual(resolved.superCores, "4")
+        XCTAssertEqual(resolved.efficiencyCores, "0")
+        let missing = RunContext(prior: context().prior.filter { $0.id != "hardware.performance" })
+        XCTAssertNil(BenchConfiguration(context: missing, initial: BenchFixture.normal, backgroundCPU: 5, selectedGPU: nil))
     }
 
     func testEquivalentSyntheticFixtureFlagsLowThroughputOnlyAsWarning() throws {

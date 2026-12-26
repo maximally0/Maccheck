@@ -100,6 +100,7 @@ struct HardwareProbe {
     var gpuName: String?
     var gpuCores: Int?
     var coreCounts: [String: Int] = [:]
+    var physicalBytes: UInt64 = 0
 
     func findings() -> [Finding] {
         let hw = ProbeValue.rows(report["SPHardwareDataType"]).first ?? [:]
@@ -138,7 +139,7 @@ struct HardwareProbe {
         }
         let canCrossCheck = registrySerial != nil && spSerial != nil
         let matches = registrySerial == spSerial
-        result.append(Finding("hardware.serialmatch", .hardware, "Serial cross-check",
+        result.append(Finding("hardware.serialmatch", .security, "Serial cross-check",
                               !canCrossCheck ? "Incomplete" : matches ? "Local readings agree" : "Local readings disagree",
                               status: !canCrossCheck ? .inconclusive : matches ? .passed : .failed,
                               detail: "Both readings may come from the same board. Compare the serial on the case, invoice and Apple coverage page. A board replacement can change it.",
@@ -183,18 +184,13 @@ struct HardwareProbe {
         let fields = [("boot_rom_version", "firmware", "System firmware"), ("os_loader_version", "loader", "OS loader"),
                       ("SMC_version_system", "smc", "SMC firmware")]
         for (key, id, title) in fields {
-            if let version = ProbeValue.token(hw[key], #"[a-zA-Z0-9]+(?:[.\-][a-zA-Z0-9]+){1,10}(?: \([A-Za-z0-9. \-]+\))?"#) {
+            if let version = ProbeValue.token(hw[key], #"[a-zA-Z0-9]+(?:[.\-][a-zA-Z0-9]+){1,10}(?: \((?:iBridge: )?[A-Za-z0-9., \-]+\))?"#) {
                 result.append(Finding("hardware.\(id)", .hardware, title, version, source: source))
             }
         }
-        for display in displays.flatMap({ ProbeValue.rows($0["spdisplays_ndrvs"]) }) {
-            let connection = ProbeValue.text(display["spdisplays_connection_type"])?.lowercased() ?? ""
-            guard connection == "spdisplays_internal" || connection == "spdisplays_builtin" else { continue }
-            if let pixels = ProbeValue.token(display["_spdisplays_pixels"], #"\d{3,5} [x×] \d{3,5}"#) {
-                result.append(Finding("display.panel", .display, "Internal display pixels", pixels, source: "System Information · Graphics"))
-            }
-            break
-        }
+        let components = ComponentProbe(report: report, physicalBytes: physicalBytes)
+        result += components.memory()
+        result += components.display()
         return result
     }
 }
@@ -221,7 +217,8 @@ extension LocalProbe {
             stats.coreCounts[label, default: 0] += count
         }
         context.progress(0.28, "Reading system firmware and graphics")
-        stats.report = profile(["SPHardwareDataType", "SPDisplaysDataType"])
+        stats.physicalBytes = ProcessInfo.processInfo.physicalMemory
+        stats.report = profile(["SPHardwareDataType", "SPDisplaysDataType", "SPMemoryDataType"])
         var result = stats.findings()
         context.progress(0.8, "Checking system version and display mode")
         let info = ProcessInfo.processInfo

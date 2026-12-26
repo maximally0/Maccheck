@@ -79,7 +79,7 @@ enum BenchCPU {
                 }
                 if lanes.contains(where: \.mismatch) { throw BenchStop.mismatch("CPU integer calculation") }
                 try session.poll()
-                session.progress((offset + BenchClock.seconds - start) / total, "\(title) · \(workers) workers")
+                session.progress((offset + BenchClock.seconds - start) / total, workers == 1 ? title : "\(title) · \(workers) workers")
             } while BenchClock.seconds < sampleEnd
             let elapsed = BenchClock.seconds - sampleStart
             let count = lanes.reduce(0) { $0 + $1.batches }

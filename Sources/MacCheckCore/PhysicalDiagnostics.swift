@@ -28,7 +28,7 @@ extension ManualCatalog {
 
     public static func unsafeToRun(responses: [String: ManualResponse], codes: String) -> Bool {
         responses["swelling"]?.status == .failed || responses["wet"]?.status == .failed ||
-        codes.localizedCaseInsensitiveContains("PPT005")
+        codes.range(of: #"\bPPT005\b"#, options: [.caseInsensitive, .regularExpression]) != nil
     }
 
     // Avoid echoing free-form input in findings. Keep a strict, limited ASCII grammar.
@@ -49,7 +49,7 @@ extension ManualCatalog {
         }
         // Never conceal an unsafe battery warning embedded in malformed input.
         if unsafeToRun(responses: [:], codes: text), !values.contains("PPT005") {
-            values.append("PPT005")
+            values.insert("PPT005", at: 0)
             invalid = true
         }
         return (values, invalid)

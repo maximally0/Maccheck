@@ -1,8 +1,53 @@
 import Foundation
 import XCTest
 @testable import MacCheckCore
+#if os(macOS)
+import Carbon.HIToolbox
+#endif
 
 final class PhysicalTests: XCTestCase {
+    func testCompactKeyboardMapsCoverRegionalAndModifierKeys() {
+        let common: Set<UInt16> = [
+            53, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
+            54, 55, 56, 57, 58, 59, 60, 61, 63, 123, 124, 125, 126
+        ]
+        for layout in PhysicalKeyboardLayout.allCases {
+            let keys = layout.rows.flatMap { $0 }
+            let codes = Set(keys.map(\.id))
+            XCTAssertEqual(layout.rows.count, 6)
+            XCTAssertEqual(keys.count, codes.count, "Each physical position should light independently")
+            XCTAssertTrue(keys.allSatisfy { !$0.name.isEmpty && $0.units > 0 })
+            XCTAssertTrue(common.isSubset(of: codes))
+            XCTAssertEqual(layout.rows[0].map(\.name), ["esc"] + (1...12).map { "F\($0)" })
+            XCTAssertEqual(codes.contains(10), layout == .iso)
+            for code: UInt16 in [93, 94, 102, 104] {
+                XCTAssertEqual(codes.contains(code), layout == .jis)
+            }
+        }
+    }
+
+    #if os(macOS)
+    func testHardwarePositionCodesMatchAppleSDK() {
+        let functions = [kVK_Escape, kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6,
+                         kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12]
+        for layout in PhysicalKeyboardLayout.allCases {
+            XCTAssertEqual(layout.rows[0].map { Int($0.id) }, functions.map { Int($0) })
+            let keys = layout.rows.flatMap { $0 }
+            let required = [kVK_Command, kVK_Option, kVK_RightOption, kVK_Shift, kVK_RightShift,
+                            kVK_Function, kVK_Control, kVK_CapsLock, kVK_LeftArrow, kVK_Space]
+            for code in required {
+                XCTAssertTrue(keys.contains { Int($0.id) == Int(code) })
+            }
+        }
+        let iso = PhysicalKeyboardLayout.iso.rows.flatMap { $0 }.map { Int($0.id) }
+        let jis = PhysicalKeyboardLayout.jis.rows.flatMap { $0 }.map { Int($0.id) }
+        XCTAssertTrue(iso.contains(Int(kVK_ISO_Section)))
+        for code in [kVK_JIS_Yen, kVK_JIS_Underscore, kVK_JIS_Eisu, kVK_JIS_Kana] {
+            XCTAssertTrue(jis.contains(Int(code)))
+        }
+    }
+    #endif
+
     func testCatalogMembershipAndUniqueIDs() {
         let items = ManualCatalog.items
         XCTAssertEqual(Set(items.map(\.id)).count, items.count)
@@ -46,6 +91,44 @@ final class PhysicalTests: XCTestCase {
         XCTAssertEqual(codes[2].area, .memory)
     }
 
+    func testEachRequiredCheckMustBeWitnessedToClearOwnership() {
+        let required = ManualCatalog.items.filter(\.required)
+        var fixture = Inspection()
+        for item in required { fixture.manual[item.id] = .init(status: .passed) }
+        XCTAssertTrue(fixture.assessment().outstandingOwnership.isEmpty)
+        XCTAssertNil(fixture.assessment().score, "Manual checks alone cannot support a score")
+        for item in required {
+            for status in [Status.untested, .skipped, .inconclusive, .failed] {
+                fixture.manual[item.id] = .init(status: status)
+                let assessment = fixture.assessment()
+                XCTAssertEqual(assessment.outstandingOwnership, [item.title])
+                XCTAssertEqual(assessment.critical.isEmpty, status != .failed)
+                XCTAssertNil(assessment.score)
+            }
+            fixture.manual[item.id] = .init(status: .passed)
+        }
+    }
+
+    func testManualEvidenceCannotBecomeAnAutomaticPassAfterRestart() throws {
+        var fixture = Inspection()
+        fixture.codes = "adp000, ndr007, vdh005, zzz999"
+        fixture.manual["click"] = .init(status: .passed, notes: "Personal text omitted")
+        fixture.manual["camera"] = .init(status: .skipped)
+        fixture.manual["wifi"] = .init(status: .inconclusive)
+        let report = Report(fixture)
+        let reopened = try Report.reopen(Report.encode(report))
+        let results = reopened.findings()
+        XCTAssertTrue(reopened.resumed)
+        XCTAssertEqual(reopened.codes, "ADP000 NDR007 VDH005 ZZZ999")
+        XCTAssertEqual(reopened.manual["click"]?.notes, "")
+        XCTAssertEqual(results.first { $0.id == "manual.click" }?.status, .manual)
+        XCTAssertEqual(results.first { $0.id == "manual.camera" }?.status, .skipped)
+        XCTAssertEqual(results.first { $0.id == "manual.wifi" }?.status, .inconclusive)
+        XCTAssertTrue(results.allSatisfy { $0.status != .passed })
+        XCTAssertTrue(results.contains { $0.id == "apple.VDH005" && $0.critical })
+        XCTAssertFalse(reopened.assessment().critical.isEmpty)
+    }
+
     func testRejectsFreeTextAndOverlongCodes() {
         let codes = ManualCatalog.interpret("ADP000 <script>bad</script> me@example.net NNN１２３ Aß001 " + String(repeating: "x", count: 1_000))
         XCTAssertEqual(codes.map(\.id), ["apple.ADP000", "apple.invalid"])
@@ -55,6 +138,7 @@ final class PhysicalTests: XCTestCase {
 
     func testImmediateStopForUnsafeBatteryOrMoisture() {
         XCTAssertFalse(ManualCatalog.unsafeToRun(responses: [:], codes: "PPT021"))
+        XCTAssertFalse(ManualCatalog.unsafeToRun(responses: [:], codes: "PPT0057"))
         XCTAssertFalse(ManualCatalog.unsafeToRun(responses: ["wet": .init(status: .passed)], codes: ""))
         for key in ["wet", "swelling"] {
             XCTAssertTrue(ManualCatalog.unsafeToRun(responses: [key: .init(status: .failed)], codes: ""))

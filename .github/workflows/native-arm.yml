@@ -1,0 +1,17 @@
+name: Native Apple silicon
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/native-arm.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: test "$(uname -m)" = arm64 && swift test
+      - run: swift build -c release --product MacCheck

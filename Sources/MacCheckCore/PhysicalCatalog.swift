@@ -173,7 +173,7 @@ public enum ManualCatalog {
               "Ask the seller to show System Settings → General → Device Management, or search for Profiles. Investigate any organization, unfamiliar certificate or required enrollment. Do not remove profiles yourself.",
               required: true, critical: true),
         .init("recovery", .release, .security, "Startup and recovery accessible",
-              "Have the seller demonstrate startup options on Apple silicon or Recovery on Intel. The owner can authenticate privately if needed. Treat unexplained firmware locks or managed Recovery restrictions as unresolved. Change no settings.",
+              "After exporting, have the seller demonstrate Recovery. On Apple silicon, hold power at startup and choose Options → Continue. On Intel, hold Command-R at startup. Owner authentication can be normal. Stop at unexplained firmware or Recovery locks. Change no settings.",
               required: true, critical: true),
         .init("find-my", .release, .security, "Seller turned off Find My Mac",
               "Ask the seller to open System Settings → their name → iCloud → See All → Find My Mac and turn it off, or demonstrate removal from Find My. Only the seller should enter credentials.",

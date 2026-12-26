@@ -20,6 +20,10 @@ struct BenchEndurance {
             guard b.seconds > a.seconds, b.seconds - a.seconds <= 12,
                   (0...2).contains(a.percent - b.percent) else { return nil }
         }
+        // A recalibration can look like rapid drain followed by a long plateau.
+        let midpoint = first.seconds + elapsed / 2
+        guard let middle = samples.min(by: { abs($0.seconds - midpoint) < abs($1.seconds - midpoint) }),
+              abs(middle.percent - (first.percent + last.percent) / 2) <= 1 else { return nil }
         // ±0.5 percentage point at each endpoint, extrapolated only across the 100% to 20% range.
         let hours = elapsed / 3_600
         lowHours = 80 * hours / (drop + 1)

@@ -8,7 +8,8 @@ public enum BenchmarkEngine {
     public static func run(_ check: Check, context: RunContext) -> [Finding] {
         guard check.isWorkload else { return [] }
         #if os(macOS)
-        let session = BenchSession(check, context: context)
+        let monitor = BenchPressureMonitor()
+        let session = BenchSession(check, context: context, capture: monitor.capture)
         return session.run {
             switch check {
             case .cpu: try BenchCPU.run(session)
@@ -78,6 +79,7 @@ final class BenchSession {
     private var nextProgress = 0.0
     private var previousTicks: BenchCPUTicks?
     private var cpuLoads = [Double]()
+    private var cpuLimits = [BenchCPULimits]()
     private var batteryTemperatures = [Double]()
     private var deadline = Double.infinity
     private var started = false
@@ -133,10 +135,12 @@ final class BenchSession {
         }
         if latest.thermal.rawValue > peakThermal.rawValue { peakThermal = latest.thermal }
         if latest.thermal != initial.thermal || latest.onAC != initial.onAC ||
-            latest.lowPower != initial.lowPower || latest.pressure != initial.pressure {
+            latest.lowPower != initial.lowPower || latest.pressure != initial.pressure ||
+            latest.limits != initial.limits {
             conditionsChanged = true
         }
         if let temp = latest.batteryC, temp.isFinite { batteryTemperatures.append(temp) }
+        cpuLimits.append(latest.limits)
         try latest.checkSafety()
         if check != .discharge {
             let ticks = BenchSystem.cpuTicks()
@@ -160,11 +164,13 @@ final class BenchSession {
     }
 
     /// Record raw results even when no equivalent published measurements exist.
-    func metric(_ id: String, _ title: String, _ unit: String, _ values: [Double], method: String) throws {
+    func metric(_ id: String, _ title: String, _ unit: String, _ values: [Double], method: String,
+                workingSetBytes: Int? = nil) throws {
         guard let data = BenchSeries(values) else { throw BenchStop.inconclusive("Invalid or missing throughput samples.") }
-        let config = BenchConfiguration(context: context, initial: initial, backgroundCPU: backgroundCPU, selectedGPU: selectedGPU)
+        let config = BenchConfiguration(context: context, initial: initial, backgroundCPU: backgroundCPU,
+                                        selectedGPU: selectedGPU, workingSetBytes: workingSetBytes)
         let cooled = config?.cooling == "Active"
-        let stable = !conditionsChanged && initial.thermal == .nominal && initial.lowPower == false &&
+        let stable = !conditionsChanged && !initial.limits.restricted && initial.thermal == .nominal && initial.lowPower == false &&
             initial.onAC == true && (backgroundCPU ?? 100) <= 20
         let decline = (data.change ?? 0) <= -20 && data.values.count >= 6
         var detail = method + " " + data.summary
@@ -181,7 +187,7 @@ final class BenchSession {
         #endif
         findings.append(BenchDatabase.bundled.comparison(for: id, area: check.area, title: title, unit: unit,
                                                          observed: data.median, configuration: config,
-                                                         stable: !conditionsChanged, optimized: optimized))
+                                                         stable: !conditionsChanged && !initial.limits.restricted, optimized: optimized))
     }
 
     private func appendEnvironment() {
@@ -197,6 +203,28 @@ final class BenchSession {
             findings.append(Finding("\(prefix).utilization", check.area, "System CPU during \(check.title)",
                                     "\(BenchFormat.number(mean))% mean", detail: "All processes and cores combined.",
                                     source: "Mach CPU tick deltas", samples: cpuLoads))
+        }
+        if check == .cpu || check == .gpu {
+            let policies: [(String, String, [Int])] = [
+                ("speed", "CPU speed limit", cpuLimits.compactMap(\.speed)),
+                ("scheduler", "CPU scheduling limit", cpuLimits.compactMap(\.scheduler)),
+                ("available", "CPUs available", cpuLimits.compactMap(\.available))
+            ]
+            for (key, title, values) in policies {
+                guard let low = values.min() else { continue }
+                let unit = key == "available" ? "" : "%"
+                let detail = "Lowest reported policy limit. Power source, Low Power Mode or heat can restrict the CPU. Actual core frequencies may differ."
+                let limited = key != "available" && low < 100
+                let investigate = limited && initial.onAC == true && initial.lowPower == false && !conditionsChanged
+                findings.append(Finding("thermal.\(prefix).\(key)", .thermal, "\(title) during \(check.title)",
+                                        "\(low)\(unit) minimum", status: investigate ? .warning : .info,
+                                        detail: detail, source: "IOPMCopyCPUPowerStatus", samples: values.map(Double.init)))
+            }
+            if policies.allSatisfy({ $0.2.isEmpty }) {
+                findings.append(Finding("thermal.\(prefix).limits", .thermal, "CPU limits during \(check.title)",
+                                        "Not exposed", status: .unsupported,
+                                        detail: "Review system thermal pressure and throughput trends.", source: "IOPMCopyCPUPowerStatus"))
+            }
         }
         let thermalDetail = "Pressure is system-wide. It cannot prove clock throttling. Fanless MacBook Air models may slow under sustained load."
         let value = "Start \(initial.thermal.name) · peak \(peakThermal.name)"
