@@ -40,6 +40,7 @@ enum CaptureSupport {
                         try snapshot(view, name: "keyboard", directory: directory)
                         let keyboardOK = PhysicalCaptureSupport.checkKeyResponses(in: view)
                         print("Focused key view responded to local test events: \(keyboardOK)")
+                        guard keyboardOK else { throw RenderError.keyboard }
                     }
                 }
                 NSApp.appearance = NSAppearance(named: .aqua)
@@ -52,9 +53,9 @@ enum CaptureSupport {
                       !store.session.measurements.isEmpty else { throw RenderError.inspection }
                 let report = Report(store.session)
                 let resumed = try Report.reopen(Report.encode(report))
-                guard resumed.resumed, resumed.completed == store.session.completed,
-                      !resumed.measurements.contains(where: { $0.sensitive && $0.value != "[redacted]" })
-                else { throw RenderError.inspection }
+                guard resumed.resumed, resumed.completed == store.session.completed else { throw RenderError.importState }
+                guard !resumed.measurements.contains(where: { $0.sensitive && $0.value != "[redacted]" })
+                else { throw RenderError.redaction }
                 print("Live runner Quick Scan: \(store.session.completed.count) checks and \(resumed.measurements.count) observations. Report reopened with identifiers masked.")
                 try await Task.sleep(nanoseconds: 700_000_000)
                 try snapshot(view, name: "results", directory: directory)
@@ -79,6 +80,6 @@ enum CaptureSupport {
         try data.write(to: directory.appendingPathComponent(name + ".png"), options: .atomic)
     }
 
-    enum RenderError: Error { case window, bitmap, inspection }
+    enum RenderError: Error { case window, bitmap, keyboard, inspection, importState, redaction }
 }
 #endif

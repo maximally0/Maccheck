@@ -48,7 +48,11 @@ mock_plutil() {
     cat >/dev/null
     case "$2" in
         WholeDisks.0|DeviceIdentifier) echo disk2 ;;
-        Internal) echo true ;;
+        Internal|WholeDisk|SolidState) echo true ;;
+        ParentWholeDisk) echo disk2 ;;
+        RemovableMedia|Ejectable) echo false ;;
+        BusProtocol) echo 'Apple Fabric' ;;
+        Content) echo GUID_partition_scheme ;;
         VirtualOrPhysical) echo Physical ;;
         TotalSize) echo 500344100000 ;;
         SMARTStatus) echo Verified ;;
@@ -75,6 +79,10 @@ def check_fixture(kind):
         overrides = VIRTUAL
         if kind == "missing":
             overrides += "".join(f"\nmock_{name}() {{ return 1; }}\n" for name in commands)
+        if kind in ("fabric", "external"):
+            overrides = overrides.replace("echo Physical", "echo Unknown")
+        if kind == "external":
+            overrides = overrides.replace("Apple Fabric", "USB")
         src = src.replace("usage() {", overrides + "\nusage() {")
         test_script.write_text(src)
         result = subprocess.run(["/bin/bash", str(test_script), str(root)], capture_output=True,
@@ -105,7 +113,9 @@ def check_fixture(kind):
                 for key, expected in {
                     "Model identifier": "Mac15,12", "Cycle count": "202", "Full charge capacity": "4150 mAh",
                     "Raw full divided by design": "83.0%", "Installed memory": "16.00 GB",
-                    "Internal disk": "500.3 GB", "Reported maximum capacity": "97%", "SMART status": "Verified",
+                    "Internal disk": "Unavailable" if kind == "external" else "500.3 GB",
+                    "Reported maximum capacity": "97%",
+                    "SMART status": "Unavailable" if kind == "external" else "Verified",
                     "Sales model number": "Unavailable"
                 }.items():
                     assert fields[key]["value"] == expected, (key, fields[key])
@@ -115,3 +125,5 @@ if __name__ == "__main__":
     subprocess.run(["/bin/bash", "-n", str(SCRIPT)], check=True)
     check_fixture("managed")
     check_fixture("missing")
+    check_fixture("fabric")
+    check_fixture("external")

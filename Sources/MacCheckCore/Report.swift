@@ -114,6 +114,7 @@ public struct Report: Codable, Sendable {
         guard data.count <= maximumBytes else { throw ReportError.tooLarge }
         let reader = JSONDecoder()
         reader.dateDecodingStrategy = .iso8601
+        let identifiers: Set<String> = ["hardware.serial", "battery.serial", "battery.adapterserial"]
         guard let report = try? reader.decode(Report.self, from: data),
               report.schema == MacCheckVersion.reportSchema, report.appVersion == MacCheckVersion.app,
               report.findings.count <= 768,
@@ -123,7 +124,9 @@ public struct Report: Codable, Sendable {
               Set(report.finishedChecks).isSubset(of: Set(report.selectedChecks)),
               Set(report.findings.map(\.id)).count == report.findings.count,
               report.findings.allSatisfy({ row in
-                  row.id.range(of: #"^[A-Za-z0-9._-]{1,96}$"#, options: .regularExpression) != nil &&
+                  row.id.range(of: #"^[A-Za-z0-9._-]{1,96}\z"#, options: .regularExpression) != nil &&
+                  (!row.sensitive || identifiers.contains(row.id)) &&
+                  (!identifiers.contains(row.id) || row.value.utf8.count <= 128) &&
                   row.value.utf8.count <= 2048 && row.title.utf8.count <= 512 && row.detail.utf8.count <= 4096 &&
                   row.source.utf8.count <= 512 && row.samples.count <= 16_384 &&
                   row.samples.allSatisfy { $0.isFinite && abs($0) < 1e18 }
@@ -144,20 +147,25 @@ public struct Report: Codable, Sendable {
                     notes: report.includesNotes ? String(response.notes.prefix(1024)) : "")
             }
         }
-        session.codes = report.findings.compactMap { row in
-            row.id.hasPrefix("apple.") && row.id != "apple.invalid" ? String(row.id.dropFirst(6)) : nil
+        session.codes = report.findings.compactMap { row -> String? in
+            guard row.id.hasPrefix("apple.") else { return nil }
+            return row.id == "apple.invalid" ? "?" : String(row.id.dropFirst(6))
         }.joined(separator: " ")
+        let serialEvidence = report.findings.filter {
+            $0.id == "previous.serialComparison" || ($0.id == "claim.hardware.serial" && session.seller.serial.isEmpty)
+        }
+        // A second export must preserve an earlier mismatch, even when the user typed a
+        // new serial after reopening and the original reading was already redacted.
+        if let row = serialEvidence.first(where: { $0.critical || $0.status == .failed }) ?? serialEvidence.first {
+            let mismatch = row.critical || row.status == .failed
+            session.measurements.append(Finding("previous.serialComparison", .security, "Previous serial comparison",
+                                                mismatch ? "Mismatch in prior report" : "Check the original record",
+                                                status: mismatch ? .failed : .inconclusive, source: "Prior report",
+                                                confidence: .low, critical: mismatch))
+        }
         for row in report.findings where !row.id.hasPrefix("manual.") && !row.id.hasPrefix("apple.") {
-            if row.id.hasPrefix("claim.") {
-                // The original comparison cannot be repeated from a redacted serial.
-                if row.id == "claim.hardware.serial", report.seller.serial.isEmpty {
-                    session.measurements.append(Finding("previous.serialComparison", .security, row.title, row.value,
-                                                        status: row.status, detail: row.detail, source: "Prior report",
-                                                        confidence: .low, critical: row.critical))
-                }
-                continue
-            }
-            let confidential = row.sensitive || row.id.lowercased().contains("serial") && row.id != "previous.serialComparison"
+            if row.id.hasPrefix("claim.") || row.id == "previous.serialComparison" { continue }
+            let confidential = identifiers.contains(row.id)
             session.measurements.append(Finding(row.id, row.area, row.title, row.value, status: row.status,
                                                 detail: row.detail, source: row.source, confidence: .low,
                                                 sensitive: confidential, critical: row.critical, samples: row.samples))

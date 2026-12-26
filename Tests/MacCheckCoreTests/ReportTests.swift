@@ -20,7 +20,10 @@ final class ReportTests: XCTestCase {
             Finding("hardware.cpu", .hardware, "CPU cores", "8"),
             Finding("hardware.gpu", .hardware, "GPU cores", "10"),
             Finding("hardware.memory", .hardware, "Unified memory", "16 GB"),
-            Finding("battery.health", .battery, "Health", "89%"),
+            Finding("security.mdm", .security, "MDM", "None reported"),
+            Finding("security.ade", .security, "Enrollment", "None reported"),
+            Finding("security.activation", .security, "Activation Lock", "Reported disabled"),
+            Finding("battery.health", .battery, "Maximum capacity", "89%"),
             Finding("battery.condition", .battery, "Condition", "Normal", status: .passed),
             Finding("battery.cycles", .battery, "Cycles", "251"),
             Finding("storage.capacity", .storage, "Disk", "500.3 GB"),
@@ -81,11 +84,64 @@ final class ReportTests: XCTestCase {
         XCTAssertEqual(session.assessment().score, 100)
         session.manual["keys"] = ManualResponse(status: .failed)
         XCTAssertLessThan(session.assessment().score ?? 101, 100)
+        session.measurements.removeAll { $0.id == "security.ade" }
         session.measurements.append(Finding("security.ade", .security, "Enrollment", "Yes", status: .failed, critical: true))
         let blocked = session.assessment()
         XCTAssertNil(blocked.score)
         XCTAssertEqual(blocked.decision, "Do not pay")
         XCTAssertFalse(blocked.leverage.contains("Enrollment — Yes"))
+    }
+
+    func testMissingLocalSecurityEvidenceOrIdentityContradictionSuppressesScore() {
+        var session = complete()
+        session.measurements.removeAll { $0.id == "security.mdm" }
+        XCTAssertNil(session.assessment().score)
+        session = complete()
+        session.seller.memoryGB = "32"
+        XCTAssertNil(session.assessment().score)
+        XCTAssertTrue(session.assessment().leverage.contains { $0.contains("memory") })
+        session = complete()
+        session.measurements.append(Finding("hardware.factory", .hardware, "Configuration", "Unlisted", status: .warning))
+        XCTAssertNil(session.assessment().score)
+    }
+
+    func testBatteryAndSalesPartComparisons() {
+        var sample = fixture()
+        sample.seller.orderNumber = "MLY13HN/A"
+        sample.seller.batteryCycles = "249"
+        sample.seller.batteryHealth = "91%"
+        sample.measurements.append(Finding("hardware.number", .hardware, "Model number", "MLY13HN/A"))
+        XCTAssertTrue(sample.seller.discrepancies(sample.measurements).allSatisfy { $0.status == .info })
+        sample.seller.batteryHealth = "100"
+        sample.seller.batteryCycles = "1"
+        sample.seller.orderNumber = "MLY13LL/A"
+        XCTAssertEqual(sample.seller.discrepancies(sample.measurements).filter { $0.status == .warning }.count, 3)
+        sample.seller.orderNumber = "PRIVATE45678"
+        XCTAssertTrue(sample.seller.cleaned().orderNumber.isEmpty)
+        sample.measurements.removeAll { $0.id == "battery.health" }
+        for value in ["89%", "89.2%", "\(Int.min)%"] {
+            let raw = Finding("battery.health", .battery, "Full charge ÷ design", value)
+            let results = sample.seller.discrepancies(sample.measurements + [raw])
+            XCTAssertEqual(results.first { $0.id == "claim.battery.health" }?.status, .inconclusive)
+        }
+        let malformed = Finding("battery.health", .battery, "Maximum capacity", "\(Int.min)%")
+        XCTAssertEqual(sample.seller.discrepancies([malformed]).first { $0.id == "claim.battery.health" }?.status, .inconclusive)
+    }
+
+    func testRedactedSerialCannotCreateNewMatchOrErasePriorConflict() throws {
+        var sample = fixture()
+        sample.measurements.append(Finding("hardware.serialmatch", .security, "Local consistency", "Agree", status: .passed))
+        sample.seller.serial = "OTHER456789"
+        var reopened = try Report.reopen(Report.encode(Report(sample)))
+        reopened.seller.serial = "FIXTURE04566"
+        let second = Report(reopened)
+        XCTAssertEqual(second.assessment.decision, "Do not pay")
+        XCTAssertEqual(second.findings.first { $0.id == "claim.hardware.serial" }?.status, .inconclusive)
+        XCTAssertEqual(second.findings.first { $0.id == "hardware.serialmatch" }?.value, "Agree")
+        let third = Report(try Report.reopen(Report.encode(second)))
+        XCTAssertEqual(Set(third.findings.map(\.id)).count, third.findings.count)
+        XCTAssertEqual(third.assessment.decision, "Do not pay")
+        XCTAssertNoThrow(try Report.reopen(Report.encode(third)))
     }
 
     func testNoScoreForInsufficientEvidence() {

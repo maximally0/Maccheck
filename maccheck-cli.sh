@@ -64,7 +64,8 @@ registry_integer() {
 }
 local_flag() {
     awk -v label="$1" '
-        index(tolower($0),tolower(label) ":") == 1 {
+        index(tolower($0),tolower(label) ":") == 1 ||
+        (label == "Enrolled via DEP" && tolower($0) ~ /^enrolled via (ade|automated device enrollment):/) {
             line = tolower($0)
             sub(/^[^:]+:[[:space:]]*/, "", line)
             if (line ~ /^yes([[:space:]]|$)/) positive = 1
@@ -175,7 +176,17 @@ size=''; smart=''
 if [[ "$drive" =~ ^disk[0-9]{1,4}$ ]] && [ -z "$extra" ]; then
     disk=$(/usr/sbin/diskutil info -plist "$drive" 2>/dev/null || :)
     diskfield() { printf '%s' "$disk" | plist "$1"; }
-    if [ "$(diskfield Internal)" = true ] && [ "$(diskfield VirtualOrPhysical)" = Physical ] && [ "$(diskfield DeviceIdentifier)" = "$drive" ]; then
+    kind=$(diskfield VirtualOrPhysical)
+    # Some built-in Apple SSDs are labelled Unknown even in the internal physical list.
+    # Accept them only if all independent whole-disk and bus properties agree.
+    if [ "$kind" = Unknown ] && [ "$(diskfield BusProtocol)" = "Apple Fabric" ] &&
+       [ "$(diskfield Content)" = GUID_partition_scheme ] && [ "$(diskfield SolidState)" = true ] &&
+       [ "$(diskfield ParentWholeDisk)" = "$drive" ] && [ "$(diskfield RemovableMedia)" = false ] &&
+       [ "$(diskfield Ejectable)" = false ]; then
+        kind=Physical
+    fi
+    if [ "$kind" = Physical ] && [ "$(diskfield Internal)" = true ] && [ "$(diskfield WholeDisk)" = true ] &&
+       [ "$(diskfield DeviceIdentifier)" = "$drive" ]; then
         size=$(number "$(diskfield TotalSize)")
         if [ -z "$size" ]; then size=$(number "$(diskfield Size)"); fi
         smart=$(diskfield SMARTStatus)

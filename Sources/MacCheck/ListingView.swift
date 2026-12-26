@@ -40,6 +40,11 @@ struct ListingView: View {
                     input("CPU cores", "8", seller.cpuCores)
                     input("GPU cores", "10", seller.gpuCores)
                 }
+                HStack(spacing: 18) {
+                    input("Order number", "e.g. MLY13HN/A", seller.orderNumber)
+                    input("Battery health (%)", "e.g. 93", seller.batteryHealth)
+                    input("Battery cycles", "e.g. 185", seller.batteryCycles)
+                }
                 HStack(alignment: .bottom, spacing: 18) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Claimed serial number").fontWeight(.medium)

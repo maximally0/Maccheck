@@ -4,11 +4,14 @@ import Foundation
 public struct SellerInfo: Codable, Equatable, Sendable {
     public var model = ""
     public var identifier = ""
+    public var orderNumber = ""
     public var chip = ""
     public var cpuCores = ""
     public var gpuCores = ""
     public var memoryGB = ""
     public var storageGB = ""
+    public var batteryHealth = ""
+    public var batteryCycles = ""
     public var serial = ""
     public var price = ""
     public var currency = "INR"
@@ -35,9 +38,10 @@ public struct SellerInfo: Codable, Equatable, Sendable {
     public var summary: [(String, String)] {
         let fields = [
             ("Asking price", asking), ("City", city), ("Country", country),
-            ("Claimed model", model), ("Model identifier", identifier), ("Chip", chip),
+            ("Claimed model", model), ("Model identifier", identifier), ("Order number", orderNumber), ("Chip", chip),
             ("CPU cores", cpuCores), ("GPU cores", gpuCores), ("Memory (GB)", memoryGB),
-            ("Storage (GB)", storageGB), ("Condition", condition), ("Warranty", warranty),
+            ("Storage (GB)", storageGB), ("Maximum battery capacity (%)", batteryHealth),
+            ("Battery cycles", batteryCycles), ("Condition", condition), ("Warranty", warranty),
             ("Repairs", repairs), ("Accessories", accessories.joined(separator: ", ")),
             ("Provided serial", serial), ("Buyer-entered notes", notes)
         ]
@@ -57,11 +61,16 @@ public struct SellerInfo: Codable, Equatable, Sendable {
         var s = Self()
         s.model = Self.canonical(model, pattern: #"(?i)MacBook(?: (?:Neo|Air|Pro))?(?: (?:1[1-8](?:[.][0-9])?(?:-inch|″|")?|20[0-9]{2})){0,2}"#)
         s.identifier = Self.canonical(identifier, pattern: #"(?i)Mac(?:Book(?:Air|Pro)?)?[0-9]{1,3},[0-9]{1,3}"#)
+        // Require the regional suffix, so an Apple serial pasted by mistake is never accepted.
+        s.orderNumber = Self.canonical(orderNumber.uppercased(), pattern: #"[A-Z0-9]{4,12}/[A-Z]"#)
         s.chip = Self.canonical(chip, pattern: #"(?i)(?:Apple )?(?:M[0-9]{1,2}(?: (?:Pro|Max|Ultra))?|A[0-9]{1,2}(?: Pro)?|(?:Intel )?(?:Core )?[im][3579](?:-[0-9]{3,5}[A-Z]{0,3})?)"#)
         s.cpuCores = Self.canonical(cpuCores, pattern: #"[1-9][0-9]{0,2}"#)
         s.gpuCores = Self.canonical(gpuCores, pattern: #"[1-9][0-9]{0,2}"#)
         s.memoryGB = Self.canonical(memoryGB, pattern: #"[1-9][0-9]{0,3}"#)
         s.storageGB = Self.canonical(storageGB, pattern: #"[1-9][0-9]{0,5}"#)
+        s.batteryHealth = Self.canonical(batteryHealth, pattern: #"(?:100|[1-9]?[0-9])%?"#)
+            .replacingOccurrences(of: "%", with: "")
+        s.batteryCycles = Self.canonical(batteryCycles, pattern: #"0|[1-9][0-9]{0,4}"#)
         if includeIdentifiers {
             s.serial = Self.canonical(serial.uppercased(), pattern: #"[A-Z0-9]{8,16}"#)
         }
@@ -88,6 +97,8 @@ public struct SellerInfo: Codable, Equatable, Sendable {
             ("Model", model, s.model), ("Model identifier", identifier, s.identifier), ("Chip", chip, s.chip),
             ("CPU cores", cpuCores, s.cpuCores), ("GPU cores", gpuCores, s.gpuCores),
             ("Memory", memoryGB, s.memoryGB), ("Storage", storageGB, s.storageGB),
+            ("Order number", orderNumber, s.orderNumber), ("Battery health", batteryHealth, s.batteryHealth),
+            ("Battery cycles", batteryCycles, s.batteryCycles),
             ("Serial", serial, s.serial), ("Price", price, s.price), ("Country", country, s.country),
             ("City", city, s.city), ("Currency", currency, s.currency == "Unspecified" ? "" : s.currency)
         ].compactMap { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.2.isEmpty ? $0.0 : nil }
@@ -101,7 +112,7 @@ public struct SellerInfo: Codable, Equatable, Sendable {
                    match: (String, String) -> Bool? = { $0.caseInsensitiveCompare($1) == .orderedSame }) {
             guard !claim.isEmpty else { return }
             let measurement = results.first {
-                $0.id == key && [.passed, .info, .warning, .failed].contains($0.status)
+                $0.id == key && $0.value != "[redacted]" && [.passed, .info, .warning, .failed].contains($0.status)
             }
             let agreement = measurement.flatMap { match(claim, $0.value) }
             let value: String
@@ -140,6 +151,11 @@ public struct SellerInfo: Codable, Equatable, Sendable {
             return true
         }
         check("hardware.identifier", "model identifier", s.identifier)
+        check("hardware.number", "order number", s.orderNumber,
+              explanation: "Compare the full sales part number including its regional suffix, which can vary by market.") { input, value in
+            guard value.contains("/") else { return nil }
+            return input.caseInsensitiveCompare(value) == .orderedSame
+        }
         check("hardware.chip", "processor", s.chip) { input, result in
             func normalize(_ text: String) -> String {
                 ["apple ", "intel(r) ", "intel ", "core(tm) ", "core "].reduce(text.lowercased()) {
@@ -148,7 +164,7 @@ public struct SellerInfo: Codable, Equatable, Sendable {
             }
             let a = normalize(input)
             let b = normalize(result)
-            if a.hasPrefix("i") || a.hasPrefix("m") && b.contains("intel") {
+            if a.hasPrefix("i") || a.hasPrefix("m") && result.lowercased().contains("intel") {
                 return b == a || b.hasPrefix(a + "-") || b.hasPrefix(a + " ")
             }
             return a == b
@@ -160,6 +176,19 @@ public struct SellerInfo: Codable, Equatable, Sendable {
         check("hardware.cpu", "CPU core count", s.cpuCores, .cpu, match: compareCount)
         check("hardware.gpu", "GPU core count", s.gpuCores, .gpu, match: compareCount)
         check("hardware.memory", "memory", s.memoryGB, .memory, match: compareCount)
+        check("battery.health", "battery health", s.batteryHealth, .battery,
+              explanation: "Allows 2 percentage points for changes since listing. A raw capacity ratio is not equivalent to macOS Maximum Capacity.") { input, value in
+            guard let expected = Int(input), value.hasSuffix("%"),
+                  let actual = Int(value.dropLast()), (0...100).contains(actual),
+                  results.first(where: { $0.id == "battery.health" })?.title == "Maximum capacity"
+            else { return nil }
+            return abs(expected - actual) <= 2
+        }
+        check("battery.cycles", "cycle count", s.batteryCycles, .battery,
+              explanation: "Allows 3 cycles for use since listing. Check the date of the listing and any battery service.") { input, value in
+            guard let expected = Int(input), let actual = Int(value), (0...100_000).contains(actual) else { return nil }
+            return abs(expected - actual) <= 3
+        }
         check("storage.capacity", "internal storage", s.storageGB, .storage,
               explanation: "Compares the physical disk with the nominal capacity in GB, allowing 10% for provisioning and units.") { text, result in
             guard let expected = Double(text), expected > 0,

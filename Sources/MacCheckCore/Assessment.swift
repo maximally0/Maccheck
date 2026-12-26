@@ -45,7 +45,7 @@ public struct Inspection: Sendable {
     public func findings(options: ExportOptions = ExportOptions()) -> [Finding] {
         var hidden = measurements.filter(\.sensitive).map(\.value)
         hidden.append(seller.serial.trimmingCharacters(in: .whitespacesAndNewlines))
-        hidden = hidden.filter { $0.count >= 6 }
+        hidden = hidden.filter { (6...128).contains($0.count) && $0 != "[redacted]" }
         var all = measurements + seller.discrepancies(measurements)
         all += ManualCatalog.interpret(codes)
         for item in ManualCatalog.items {
@@ -89,7 +89,7 @@ public struct Assessment: Codable, Equatable, Sendable {
     public let scoreReason: String
 
     public static let limits = "A local scan cannot prove ownership, exclude later company enrollment, confirm every part is original or guarantee future reliability. Require a documented transfer and a return option."
-    public static let rubric = "Condition is a screening aid. Only completed inspections with verified ownership steps, a full set of core workloads, key physical checks and enough evidence receive a score. Each of 11 condition areas counts equally. A clear check earns 1, a warning 0.5 and a failed area 0. The percentage is rounded. Critical findings suppress the score. An unavailable benchmark comparison is never a pass."
+    public static let rubric = "Condition is a screening aid. It needs a completed inspection with local management checks, buyer-verified ownership steps, core workloads and key physical checks. Critical findings and unresolved configuration conflicts suppress the score. Each of 11 condition areas counts equally. A clear area earns 1, a warning 0.5 and a failed area 0. The percentage is rounded. An unavailable benchmark comparison is never a pass."
 
     public init(phase: Phase, findings: [Finding]) {
         let grouped = Dictionary(grouping: findings, by: \.area)
@@ -144,13 +144,27 @@ public struct Assessment: Codable, Equatable, Sendable {
         let condition = categories.filter { $0.area != .hardware }
         let evaluated = condition.allSatisfy { [.passed, .manual, .warning, .failed].contains($0.status) }
         let manualResults = Set(findings.filter { $0.status == .manual || $0.status == .failed }.map(\.id))
-        let coreRun = core.isSubset(of: recorded)
+        let management: Set<String> = ["security.mdm", "security.ade", "security.activation"]
+        // Older Intel systems may expose no Activation Lock state. Always require the
+        // online reset and activation observations in addition to running the probes.
+        let managedChecks = management.isSubset(of: Set(findings.filter {
+            $0.area == .security && ![.untested, .skipped].contains($0.status)
+        }.map(\.id)))
+        let conflictingIdentity = findings.contains { row in
+            row.status.needsReview && (row.area == .hardware || row.id == "storage.factory"
+                || row.id.hasPrefix("claim.hardware.") || row.id == "claim.storage.capacity")
+        }
+        let coreRun = core.isSubset(of: recorded) && managedChecks && !conflictingIdentity
         let manualRun = handsOn.allSatisfy { manualResults.contains("manual.\($0)") }
         let quarantine = !critical.isEmpty
         if quarantine {
             scoreReason = "Resolve the critical findings before considering a price."
         } else if openGates {
             scoreReason = "Finish the ownership and online setup checks first."
+        } else if conflictingIdentity {
+            scoreReason = "Resolve the configuration discrepancy against the invoice, listing and Apple specifications."
+        } else if !managedChecks {
+            scoreReason = "Include Management & locks in the scan and review the local enrollment and activation evidence."
         } else if phase != .completed || !coreRun {
             scoreReason = "A completed scan with battery, CPU, GPU, memory, disk and thermal evidence is required."
         } else if !manualRun {

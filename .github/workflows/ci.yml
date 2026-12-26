@@ -17,6 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Swift tests and independent ZIP check
+        id: tests
         run: |
           swift --version
           MACCHECK_FIXTURE_EXPORT="$RUNNER_TEMP/fixture.zip" swift test
@@ -27,14 +28,17 @@ jobs:
           MACCHECK_CAPTURE_DIRECTORY="$RUNNER_TEMP/screens" MACCHECK_CAPTURE_ICON="$PWD/Resources/AppIcon.png" "$(swift build --show-bin-path)/MacCheck"
         timeout-minutes: 4
       - name: Upload native screenshots
+        if: always() && !cancelled() && steps.tests.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maccheck-screens
           path: ${{ runner.temp }}/screens/*.png
           if-no-files-found: error
       - name: Verify CLI against synthetic fixtures and this macOS runner
+        if: always() && !cancelled() && steps.tests.outcome == 'success'
         run: scripts/check-cli.sh
       - name: Package and verify both disk images and the universal ZIP
+        if: always() && !cancelled() && steps.tests.outcome == 'success'
         run: scripts/package.sh
       - name: Upload tested packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
