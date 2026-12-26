@@ -92,6 +92,8 @@ struct FactorySpec {
             return Self(121553, pro14, large, [Option("M4 Pro", 12, 16, [24, 48])] + m4High)
         case "Mac16,5", "Mac16,7":
             return Self(121554, pro16, large, m4High)
+        case "Mac17,2":
+            return Self(125405, pro14, standard + [4000], [.init("M5", 10, 10, [16, 24, 32])])
         case "Mac17,3":
             return Self(126320, air13, standard + [4000], [.init("M5", 10, 8, [16, 24, 32]), .init("M5", 10, 10, [16, 24, 32])])
         case "Mac17,4":

@@ -172,7 +172,7 @@ final class InspectionStore: ObservableObject {
         if check == .discharge {
             let prompt = NSAlert()
             prompt.messageText = "Ready for the unplugged test?"
-            prompt.informativeText = "With permission, disconnect all power sources. Wait for the battery menu to show battery power. Start above 30% charge. Keep brightness steady and leave this Mac idle for ten minutes. The test stops at 20% or if charging resumes."
+            prompt.informativeText = "With permission, disconnect all power sources. Wait for the battery menu to show battery power. Start above 30% charge. Keep brightness fixed. Move the pointer occasionally to keep the screen on. Leave other apps idle for ten minutes. The test stops at 20% or if charging resumes."
             prompt.addButton(withTitle: "Start unplugged test")
             prompt.addButton(withTitle: "Skip test")
             guard prompt.runModal() == .alertFirstButtonReturn else {

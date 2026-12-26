@@ -38,6 +38,7 @@ public enum ProbeEngine {
         case .battery: result = probe.battery()
         case .storageInfo: result = probe.storage()
         case .thermal: result = probe.thermal()
+        case .sensors: result = probe.sensorSample()
         case .reliability: result = probe.reliability()
         case .security: result = probe.security()
         case .connectivity: result = probe.connectivity()

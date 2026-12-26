@@ -13,6 +13,7 @@ public struct ScanPlan: Sendable {
         if available.contains(.storageSpeed) || available.contains(.filesystem) {
             available.insert(.storageInfo)
         }
+        if available.contains(.sensors) { available.formUnion([.hardware, .thermal]) }
         self.mode = mode
         self.checks = Check.allCases.filter(available.contains)
     }
@@ -33,6 +34,9 @@ public struct ScanPlan: Sendable {
         }
         if checks.contains(.memory) { instructions.append("Memory testing uses up to 128 MiB, subject to available memory.") }
         if writesMiB > 0 { instructions.append("The disk test writes up to \(writesMiB) MiB to a temporary file of at most 64 MiB. It is unlinked before any data is written.") }
+        if checks.contains(.sensors) {
+            instructions.append("You selected additional fan and temperature readings. MacCheck requests fixed, read-only SMC sensor values through IOKit, including about every five seconds during workloads if available. Apple does not document these model-specific keys. Readings may be missing or inaccurate. No fan or power controls are changed.")
+        }
         if checks.contains(.filesystem) { instructions.append("Read-only filesystem verification may briefly slow or pause the Mac. Save work first. No repair is attempted.") }
         if checks.contains(.discharge) { instructions.append("Leave the charger connected for performance tests. You will be asked before a separate 10-minute unplugged test.") }
         return instructions.joined(separator: "\n\n")

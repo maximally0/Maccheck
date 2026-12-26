@@ -60,7 +60,11 @@ iconutil -c icns "$icons" -o "$work/AppIcon.icns"
 
 notarize() {
     local target=$1
-    xcrun notarytool submit "$target" --keychain-profile "$MACCHECK_NOTARY_PROFILE" --wait
+    if [[ -n "${MACCHECK_NOTARY_KEYCHAIN:-}" ]]; then
+        xcrun notarytool submit "$target" --keychain-profile "$MACCHECK_NOTARY_PROFILE" --keychain "$MACCHECK_NOTARY_KEYCHAIN" --wait
+    else
+        xcrun notarytool submit "$target" --keychain-profile "$MACCHECK_NOTARY_PROFILE" --wait
+    fi
 }
 verify_app() {
     local app=$1 arch=$2 binary="$1/Contents/MacOS/MacCheck"

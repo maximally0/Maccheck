@@ -91,7 +91,7 @@ struct RunView: View {
                                         .disabled(isRequired(check))
                                 }
                             }
-                            Text("Safety checks stay on for workloads. Disk tests require disk identification. Volume verification is optional and may temporarily slow macOS.")
+                            Text("Safety checks stay on for workloads. Disk tests require disk identification. Extra sensor readings use undocumented, read-only SMC keys. Volume verification is optional and may temporarily slow macOS.")
                                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             Button("Restore defaults") { store.choose(store.mode) }.controlSize(.small)
                         }.padding(.top, 14).padding(.horizontal, 16)
@@ -136,6 +136,7 @@ struct RunView: View {
     }
 
     private func isRequired(_ check: Check) -> Bool {
+        if store.selection.contains(.sensors) && (check == .hardware || check == .thermal) { return true }
         if check == .thermal || check == .battery { return store.selection.contains(where: \.isWorkload) }
         if check == .storageInfo { return !store.selection.isDisjoint(with: [.storageSpeed, .filesystem]) }
         return false

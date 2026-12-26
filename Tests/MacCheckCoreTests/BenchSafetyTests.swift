@@ -54,6 +54,34 @@ final class BenchSafetyTests: XCTestCase {
         XCTAssertFalse(BenchSensorSample([]).hasValues)
     }
 
+    func testOptionalSensorMapsAreSeparateAndRequireUsablePriorEvidence() {
+        let unsupported = BenchSensorSample([
+            Finding("thermal.smc", .thermal, "Fixture", "Unavailable", status: .unsupported),
+            Finding("thermal.smc.cpu", .thermal, "Fixture", "Invalid", status: .unsupported, samples: [90]),
+            Finding("thermal.smc.gpu", .thermal, "Fixture", "Private", sensitive: true, samples: [90])
+        ])
+        XCTAssertFalse(unsupported.hasSMC)
+        let sample = BenchSensorSample([
+            Finding("thermal.sensor.cpu", .thermal, "Fixture", "CPU", samples: [75]),
+            Finding("thermal.smc.cpu", .thermal, "Fixture", "Mapped CPU", samples: [82, 91]),
+            Finding("thermal.smc.gpu", .thermal, "Fixture", "Mapped GPU", samples: [105]),
+            Finding("thermal.smc.fans", .thermal, "Fixture", "Mapped fan", samples: [2_200])
+        ])
+        XCTAssertTrue(sample.hasLegacy)
+        XCTAssertTrue(sample.hasSMC)
+        XCTAssertEqual(sample.cpuC, 75)
+        XCTAssertEqual(sample.smcCPU, 91)
+        XCTAssertEqual(sample.smcRPM, 2_200)
+        XCTAssertTrue(sample.exceedsLimit)
+        var state = BenchFixture.normal
+        state.sensors = sample
+        let session = BenchSession(.gpu, context: RunContext(), capture: { state })
+        let results = session.run(preflightSeconds: 0) { XCTFail("Unsafe sensor reading") }
+        XCTAssertTrue(results.contains { $0.critical })
+        XCTAssertEqual(results.first { $0.id == "thermal.gpu.peak.cpu" }?.source, "I/O Registry · IOHWSensor")
+        XCTAssertEqual(results.first { $0.id == "thermal.gpu.peak.smc.cpu" }?.source, "Optional AppleSMC")
+    }
+
     func testSafetyBoundaryDuringWorkRetainsCompletedMeasurements() {
         var state = BenchFixture.normal
         let session = BenchSession(.gpu, context: RunContext(), capture: { state })

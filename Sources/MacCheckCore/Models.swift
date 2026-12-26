@@ -121,7 +121,7 @@ public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
 
 /// Order matters. Collect ownership and safety evidence before generating load.
 public enum Check: String, Codable, CaseIterable, Identifiable, Sendable {
-    case hardware, security, battery, storageInfo, thermal, reliability, connectivity, filesystem
+    case hardware, security, battery, storageInfo, thermal, reliability, connectivity, sensors, filesystem
     case cpu, gpu, memory, storageSpeed, discharge
 
     public var id: String { rawValue }
@@ -134,6 +134,7 @@ public enum Check: String, Codable, CaseIterable, Identifiable, Sendable {
         case .thermal: return "Thermal state & sensors"
         case .reliability: return "Crash & shutdown indicators"
         case .connectivity: return "Connections & peripherals"
+        case .sensors: return "Extra fan & temperature readings"
         case .filesystem: return "Verify startup volume"
         case .cpu: return "CPU workloads"
         case .gpu: return "Metal compute & rendering"
@@ -147,7 +148,7 @@ public enum Check: String, Codable, CaseIterable, Identifiable, Sendable {
         case .hardware: return .hardware
         case .battery, .discharge: return .battery
         case .storageInfo, .filesystem, .storageSpeed: return .storage
-        case .thermal: return .thermal
+        case .thermal, .sensors: return .thermal
         case .security: return .security
         case .reliability: return .reliability
         case .connectivity: return .peripherals

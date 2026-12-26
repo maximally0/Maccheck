@@ -1,0 +1,95 @@
+name: Release MacCheck
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 50
+    outputs:
+      signing: ${{ steps.build.outputs.signing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check source, running system and shell fallback
+        run: |
+          MACCHECK_FIXTURE_EXPORT="$RUNNER_TEMP/fixture.zip" swift test
+          unzip -tq "$RUNNER_TEMP/fixture.zip"
+          scripts/check-cli.sh
+      - name: Build and verify distribution
+        id: build
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          MACCHECK_SIGN_IDENTITY: ${{ secrets.MACCHECK_SIGN_IDENTITY }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: scripts/ci-release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.sh
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+      - name: Recheck all files before publishing a single release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING: ${{ needs.package.outputs.signing }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          for name in MacCheck-arm64.dmg MacCheck-universal.dmg MacCheck.app.zip maccheck-cli.sh; do
+            test -s "$name"
+            grep -Fq "  $name" SHA256SUMS.txt
+          done
+          if [[ "$SIGNING" = notarized ]]; then
+            echo '**Developer ID signed and Apple-notarized.**' > ../notes.md
+          elif [[ "$SIGNING" = ad-hoc ]]; then
+            echo '**No Developer ID or Apple notarization.** This build has local ad hoc signatures. Gatekeeper may block it. Verify the checksums first. Follow the app-specific steps in the guide with the seller’s permission. Never disable security features.' > ../notes.md
+          else
+            exit 1
+          fi
+          cat >> ../notes.md <<'NOTES'
+
+          ### First time on a Mac?
+          Download **MacCheck-universal.dmg** for either Apple silicon or Intel. Open the disk image, then double-click MacCheck. Requires macOS Ventura 13 or later.
+
+          [Read the first-time guide](https://github.com/maximally0/Maccheck/blob/main/docs/first-mac.md) · [Inspection checklist](https://github.com/maximally0/Maccheck/blob/main/docs/manual.md)
+
+          - **MacCheck-arm64.dmg** is smaller and for Apple silicon only.
+          - **MacCheck.app.zip** contains the universal app, ready to expand in Finder.
+          - **maccheck-cli.sh** is a limited read-only shell alternative.
+          - **SHA256SUMS.txt** lists checksums for all four downloads.
+
+          Start with a Quick Scan, add the seller’s claims and verify ownership together. Save the redacted ZIP to your own drive before a reset. The app never uploads results. Manual checks and online setup remain necessary. Benchmark comparisons stay unavailable without equivalent verified data.
+
+          GitHub’s automatic “Source code” archives are for developers.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "MacCheck $GITHUB_REF_NAME" --notes-file ../notes.md \
+            MacCheck-arm64.dmg MacCheck-universal.dmg MacCheck.app.zip maccheck-cli.sh SHA256SUMS.txt
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '{url,assets:[.assets[].name]}'

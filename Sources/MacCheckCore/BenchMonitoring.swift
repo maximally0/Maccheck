@@ -118,6 +118,9 @@ struct BenchSensorSample {
     var cpuC: Double?
     var gpuC: Double?
     var fanRPM: Double?
+    var smcCPU: Double?
+    var smcGPU: Double?
+    var smcRPM: Double?
 
     init(_ readings: [Finding]) {
         func peak(_ id: String, range: ClosedRange<Double>) -> Double? {
@@ -127,15 +130,29 @@ struct BenchSensorSample {
         cpuC = peak("thermal.sensor.cpu", range: 1...130)
         gpuC = peak("thermal.sensor.gpu", range: 1...130)
         fanRPM = peak("thermal.fans", range: 0...20_000)
+        smcCPU = peak("thermal.smc.cpu", range: 1...130)
+        smcGPU = peak("thermal.smc.gpu", range: 1...130)
+        smcRPM = peak("thermal.smc.fans", range: 0...20_000)
     }
 
-    var hasValues: Bool { cpuC != nil || gpuC != nil || fanRPM != nil }
+    var hasLegacy: Bool { cpuC != nil || gpuC != nil || fanRPM != nil }
+    var hasSMC: Bool { smcCPU != nil || smcGPU != nil || smcRPM != nil }
+    var hasValues: Bool { hasLegacy || hasSMC }
+    var exceedsLimit: Bool { [cpuC, gpuC, smcCPU, smcGPU].compactMap { $0 }.contains { $0 >= 105 } }
 
     #if os(macOS)
     static func read(_ context: RunContext, pressure: BenchThermal) -> Self {
-        var probe = ThermalProbe(pressure: pressure.name)
-        probe.sensors = LocalProbe(context: context).legacySensors()
-        return Self(probe.findings())
+        let known = Self(context.prior)
+        let local = LocalProbe(context: context)
+        var findings = [Finding]()
+        if known.hasLegacy {
+            var probe = ThermalProbe(pressure: pressure.name)
+            probe.sensors = local.legacySensors()
+            findings += probe.findings()
+        }
+        // Only continue a usable reading from the explicitly selected optional probe.
+        if known.hasSMC { findings += local.repeatSensorSample() }
+        return Self(findings)
     }
     #endif
 }
@@ -168,7 +185,7 @@ struct BenchSnapshot {
         if thermal == .serious || thermal == .critical {
             throw BenchStop.safety("Thermal pressure reached \(thermal.name.lowercased()). Let the Mac cool before retesting.")
         }
-        if let sensors, (sensors.cpuC ?? 0) >= 105 || (sensors.gpuC ?? 0) >= 105 {
+        if sensors?.exceedsLimit == true {
             throw BenchStop.safety("An exposed CPU or GPU sensor reached the 105 °C inspection cutoff. Allow time to cool before retesting.")
         }
         if let batteryC, batteryC >= 45 {

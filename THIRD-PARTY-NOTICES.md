@@ -30,7 +30,7 @@ SOFTWARE.
 
 ## Stats
 
-[Upstream](https://github.com/exelban/stats) · MacCheck adapts the NVMe SMART interface declaration and UUIDs from Modules/Disk, and uses the battery property conventions described in Modules/Battery.
+[Upstream](https://github.com/exelban/stats) · MacCheck adapts the NVMe SMART interface declaration and UUIDs from Modules/Disk. Battery property conventions follow Modules/Battery. The optional read-only sensor adapter uses SMC/smc.swift and Modules/Sensors/values.swift as references for the SMC packet and sensor keys.
 
 MIT License
 

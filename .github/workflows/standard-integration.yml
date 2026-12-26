@@ -1,0 +1,22 @@
+name: Live Standard Inspection
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/standard-integration.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the full Standard plan on the current Mac
+        env:
+          MACCHECK_STANDARD_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
+          swift test -c release --filter BenchStandardIntegrationTests 2>&1 | tee "$RUNNER_TEMP/live-test.log"
+          grep -q 'MacCheck integration | verified workloads | cpu' "$RUNNER_TEMP/live-test.log"

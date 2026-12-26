@@ -539,6 +539,9 @@ final class ProbeFactoryTests: XCTestCase {
         XCTAssertEqual(neo.storageCheck(bytes: 1_000_000_000_000).status, .warning)
         let air = try XCTUnwrap(FactorySpec.lookup("MacBookAir10,1"))
         XCTAssertEqual(air.storageCheck(bytes: 121_000_000_000).status, .info)
+        let baseM5 = try XCTUnwrap(FactorySpec.lookup("Mac17,2"))
+        XCTAssertEqual(baseM5.storageCheck(bytes: 4_000_000_000_000).status, .info)
+        XCTAssertEqual(baseM5.comparison(chip: "Apple M5", cpu: 10, gpu: 10, bytes: 32 << 30)["hardware.factory"]?.status, .info)
         let oled = try XCTUnwrap(FactorySpec.lookup("Mac17,10"))
         XCTAssertEqual(oled.storageCheck(bytes: 16_000_000_000_000).status, .info)
         XCTAssertEqual(oled.panel, "16.3-inch · 3472 × 2266")
@@ -549,7 +552,10 @@ final class ProbeFactoryTests: XCTestCase {
             + (14...18).flatMap { major in (1...16).map { "Mac\(major),\($0)" } }
         var sources = Set<Int>()
         for id in ids {
-            guard let spec = FactorySpec.lookup(id) else { continue }
+            guard let spec = FactorySpec.lookup(id) else {
+                XCTAssertNil(MacBookCatalog.family(id), id)
+                continue
+            }
             sources.insert(spec.article)
             XCTAssertNotNil(MacBookCatalog.model(id))
             XCTAssertFalse(spec.options.isEmpty)
@@ -561,7 +567,7 @@ final class ProbeFactoryTests: XCTestCase {
                 XCTAssertGreaterThan(option.gpu, 0)
             }
         }
-        XCTAssertGreaterThanOrEqual(sources.count, 27)
+        XCTAssertGreaterThanOrEqual(sources.count, 28)
     }
 }
 

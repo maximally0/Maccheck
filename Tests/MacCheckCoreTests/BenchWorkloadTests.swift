@@ -145,6 +145,23 @@ final class BenchWorkloadTests: XCTestCase {
         }
     }
 
+    func testPublicEntryPointPreCancelledOrUnsupported() {
+        let context = RunContext(isCancelled: { true })
+        for check in Check.allCases {
+            let result = BenchmarkEngine.run(check, context: context)
+            if !check.isWorkload {
+                XCTAssertTrue(result.isEmpty)
+                continue
+            }
+            #if os(macOS)
+            XCTAssertEqual(result.first?.value, "Cancelled")
+            #else
+            XCTAssertEqual(result.first?.status, .unsupported)
+            #endif
+            XCTAssertFalse(result.contains { $0.critical || $0.status == .passed })
+        }
+    }
+
     #if os(macOS)
     func testMacReadOnlyTelemetry() {
         let stats = BenchSystem.memoryStats()
@@ -156,6 +173,12 @@ final class BenchWorkloadTests: XCTestCase {
         _ = BenchSystem.cpuTicks()
         _ = BenchSystem.clockMHz()
         _ = BenchSystem.displayAwake()
+        let known = Finding("thermal.sensor.cpu", .thermal, "Fixture selection", "Legacy only", samples: [20])
+        let sensors = BenchSensorSample.read(RunContext(prior: [known]), pressure: snapshot.thermal)
+        XCTAssertFalse(sensors.hasSMC)
+        if let peak = sensors.cpuC { XCTAssertTrue((1...130).contains(peak)) }
+        if let peak = sensors.gpuC { XCTAssertTrue((1...130).contains(peak)) }
+        if let rpm = sensors.fanRPM { XCTAssertTrue((0...20_000).contains(rpm)) }
     }
 
     /// A real Metal invocation where available. Hosted macOS runners may have no GPU.

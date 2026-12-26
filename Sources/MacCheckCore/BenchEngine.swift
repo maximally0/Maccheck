@@ -244,15 +244,24 @@ final class BenchSession {
                                 status: peakThermal.rawValue >= BenchThermal.serious.rawValue ? .warning :
                                     (peakThermal == .unavailable ? .unsupported : (completed ? .passed : .inconclusive)),
                                 detail: thermalDetail, source: "ProcessInfo.thermalState"))
-        let readings = [("cpu", "CPU temperature", "°C", sensors.compactMap(\.cpuC)),
-                        ("gpu", "GPU temperature", "°C", sensors.compactMap(\.gpuC)),
-                        ("fans", "Fan speed", "rpm", sensors.compactMap(\.fanRPM))]
+        let readings: [(String, String, String, [Double])] = [
+            ("cpu", "CPU temperature", "°C", sensors.compactMap(\.cpuC)),
+            ("gpu", "GPU temperature", "°C", sensors.compactMap(\.gpuC)),
+            ("fans", "Fan speed", "rpm", sensors.compactMap(\.fanRPM)),
+            ("smc.cpu", "Mapped CPU temperature", "°C", sensors.compactMap(\.smcCPU)),
+            ("smc.gpu", "Mapped GPU temperature", "°C", sensors.compactMap(\.smcGPU)),
+            ("smc.fans", "Mapped fan speed", "rpm", sensors.compactMap(\.smcRPM))
+        ]
         for (key, title, unit, values) in readings {
             guard let peak = values.max() else { continue }
-            let value = "\(BenchFormat.number(peak, key == "fans" ? 0 : 1)) \(unit) peak"
+            let value = "\(BenchFormat.number(peak, unit == "rpm" ? 0 : 1)) \(unit) peak"
+            let smc = key.hasPrefix("smc.")
+            let detail = smc ? "Optional read-only AppleSMC samples. Sensor mapping is model-dependent and approximate." :
+                "Legacy sensor location varies by model."
             findings.append(Finding("thermal.\(prefix).peak.\(key)", .thermal, "\(title) during \(check.title)", value,
-                                    detail: "Highest exposed reading in each sample, roughly every five seconds. Sensor placement varies by model.",
-                                    source: "I/O Registry · IOHWSensor", confidence: .low, samples: values))
+                                    detail: "Highest exposed reading per sample, at most once every five seconds. " + detail,
+                                    source: smc ? "Optional AppleSMC" : "I/O Registry · IOHWSensor",
+                                    confidence: .low, samples: values))
         }
         if let maxC = batteryTemperatures.max() {
             findings.append(Finding("thermal.\(prefix).battery", .thermal, "Battery peak during \(check.title)",
