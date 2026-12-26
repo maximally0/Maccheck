@@ -1,6 +1,16 @@
 name: Test MacCheck
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Hosted Mac for an independent build
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15, macos-15-intel]
+      tag:
+        description: Existing version tag to retest (leave blank for the selected branch)
+        required: false
+        type: string
   push:
     branches: [main]
     paths-ignore: ["docs/**", "*.md", "LICENSE"]
@@ -8,16 +18,27 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: test-maccheck-${{ github.ref }}
+  group: test-maccheck-${{ github.ref }}-${{ inputs.platform || 'macos-26' }}-${{ inputs.tag || 'current' }}
   cancel-in-progress: true
 jobs:
   verify:
-    runs-on: macos-26
+    runs-on: ${{ inputs.platform || 'macos-26' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+      - name: Check the selected release source
+        if: inputs.tag != ''
+        env:
+          SOURCE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$SOURCE_TAG" = "v$(./maccheck-cli.sh --version)"
+          git rev-parse HEAD
+          uname -m
       - name: Swift tests and independent ZIP check
         id: tests
         run: |

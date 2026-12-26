@@ -20,6 +20,8 @@ The package script builds arm64 and x86_64 separately, verifies the two slices, 
 
 The universal ZIP is created with ditto, tested, expanded and verified. Both disk images are created with hdiutil, verified, mounted read-only and checked against their staged executables. A separate reader checks the Mach-O deployment targets, executable permissions, metadata, ZIP paths, signature commands and disk image trailers. A signature command by itself cannot authenticate a developer.
 
+For an independent rebuild, open [Test MacCheck](https://github.com/maximally0/Maccheck/actions/workflows/ci.yml) and select **Run workflow** on the main branch. Choose the host architecture and enter an existing tag such as `v1.0.0`. The job checks out that tag, compares the version, logs the commit ID and runs the suite, live UI checks and packaging. This read-only workflow never publishes, modifies a release or receives Developer ID credentials. Its `maccheck-distribution` artifact uses ad hoc signatures. A cross-compile confirms the presence of the other architecture. Starting that architecture still needs a matching host.
+
 | Local output | Public release |
 | --- | --- |
 | `dist/MacCheck.app` | Standalone universal app, distributed inside both the ZIP and universal disk image |
