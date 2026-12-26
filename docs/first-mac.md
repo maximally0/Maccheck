@@ -1,6 +1,6 @@
 # Your first MacBook inspection
 
-[Download the universal disk image](https://github.com/maximally0/Maccheck/releases/latest/download/MacCheck-universal.dmg) · [All downloads](https://github.com/maximally0/Maccheck/releases/latest) · [Hands-on checklist](manual.md) · [Back to MacCheck](../README.md)
+[Download the universal disk image](https://github.com/maximally0/Maccheck/releases/latest/download/MacCheck-universal.dmg) · [All downloads](https://github.com/maximally0/Maccheck/releases/latest) · [One-page checklist](shop-card.pdf?raw=true) · [Hands-on checklist](manual.md) · [Back to MacCheck](../README.md)
 
 **If the seller is waiting**, start with Quick Scan. Verify what the Mac actually is, check the battery and look for management or locks. Save your results to your own drive. Keep payment on hold until the seller shows you an unrestricted online setup after a reset.
 
@@ -67,7 +67,7 @@ MacCheck does not save a hidden copy. For a different Mac, press ⌘ N and start
 
 The seller must back up their data and handle [Apple’s transfer process](https://support.apple.com/en-us/102773) themselves. Avoid erasing a device on somebody else’s behalf. Watch online activation and Setup Assistant through to the desktop on a trusted connection. A normal optional sign-in prompt is different from a demand for the previous owner's account.
 
-**Do not pay** if you see Activation Lock, Remote Management, organization sign-in, postponed enrollment, an unexplained firmware or Recovery lock, or if the seller cannot show their right to sell. For a company or school Mac require confirmation of release by that organization. Successful setup today cannot exclude future enrollment. Keep written return terms.
+**Do not pay** if you see Activation Lock, Remote Management, organization sign-in, postponed enrollment, an unexplained firmware or Recovery lock, or if the seller cannot show their right to sell. For a company or school Mac require confirmation of release by that organization. Even successful setup today cannot exclude future enrollment. Keep written return terms.
 
 ## 8. Get a buying analysis
 

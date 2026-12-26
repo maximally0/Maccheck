@@ -38,7 +38,7 @@ Use the **Seller details** page before or after a scan. These are buyer-entered 
 
 ## Condition score
 
-The [scoring code](../Sources/MacCheckCore/Assessment.swift) treats identity as a prerequisite. An overall score is withheld for a partial scan, a critical finding, an unresolved hardware configuration conflict, missing local management checks or any outstanding required ownership observation. A Quick Scan by itself cannot earn a score.
+The [scoring code](../Sources/MacCheckCore/Assessment.swift) treats identity as a prerequisite. An overall score is withheld for a partial scan, a critical finding, an unresolved hardware configuration conflict, missing local MDM or ADE status, an omitted Activation Lock check or any outstanding required ownership observation. A Quick Scan by itself cannot earn a score.
 
 A complete evaluation also needs the model, chip, memory and disk size, battery health, cycles and condition, verified CPU and Metal results, memory patterns, four disk transfer measurements with readback, and thermal evidence during both CPU and GPU work. It requires core body, screen, keyboard, trackpad, audio, camera, Wi-Fi and USB inspections and a conclusive assessment in each of the 11 condition areas. In a clean inspection, the Apple Diagnostics result is often the missing evidence in Reliability. Record only results you witnessed.
 
@@ -50,7 +50,7 @@ A complete evaluation also needs the model, chip, memory and disk size, battery 
 
 Each of battery, CPU, graphics, memory, storage, thermals, security, reliability, display, peripherals and physical condition counts once. Failed takes precedence over warning, and warning over a positive result. Divide total points by 11, multiply by 100 and round to the nearest integer. A critical issue hides the number entirely. An area can still have open, model-specific checks. Read those before relying on any number.
 
-This is an explicit screening rule, not a statistical prediction of future failure or a percentage to multiply by market value. No score means a named prerequisite remains unresolved. A complete report can still say **Review before negotiating** or **Ready for a price check**. MacCheck cannot certify a sale.
+This screening rule cannot predict future failure. Do not multiply the market value by this percentage. No score means a named prerequisite remains unresolved. A complete report can still say **Review before negotiating** or **Ready for a price check**. MacCheck cannot certify a sale.
 
 ## Fair price and negotiation
 

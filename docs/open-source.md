@@ -23,7 +23,11 @@ The original application, command-line fallback, tests and documentation use the
 | [battery](https://github.com/actuallymentor/battery), [Macharge](https://github.com/thecoolersyn/Macharge) | Compared power telemetry and charge-control features. No limit changes, fan control or battery calibration is necessary for a purchase inspection. |
 | [MacVerify](https://github.com/stevenjx/MacVerify), [MacBook buying guide](https://github.com/JoneFung/macbook-buying-guide) | Compared inspection coverage and buyer guidance. The checklist and decision rules here are specific to MacCheck. The ownership steps rely on Apple's transfer, deployment and activation guidance. |
 
-None of the projects in the second table is a runtime dependency. They do not endorse MacCheck. The review is a selected survey of relevant tools, rather than a census of GitHub.
+None of the projects in the second table is a runtime dependency. They do not endorse MacCheck. This survey covers the tools most relevant to an in-store MacBook inspection.
+
+## Documentation and quality checks
+
+The [shop checklist generator](tools/shop-card.py) uses [ReportLab](https://www.reportlab.com/) and [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts). We checked the printed QR destination with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), shell scripts with [ShellCheck](https://github.com/koalaman/shellcheck) and workflows with [actionlint](https://github.com/rhysd/actionlint). None of these tools needs to be installed on the MacBook.
 
 ## Updating a dependency
 

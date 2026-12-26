@@ -4,6 +4,8 @@ Plan to make two passes. Inspect the running Mac with the seller, then witness t
 
 **Stop immediately** for a bulging battery, a lifted trackpad, moisture, severe heat, a burning smell or damaged power equipment. Avoid pressure, disassembly and charging. Ask the seller to make the equipment safe and seek professional service. A suspect Mac is no place for a stress test.
 
+[Download the printable shop checklist](shop-card.pdf?raw=true) for a short, fillable version.
+
 ## Before you start
 
 - Ask permission to use the Mac, run tests, connect accessories and export results. Have the seller save their work. They should handle their passwords, account and any reset themselves.

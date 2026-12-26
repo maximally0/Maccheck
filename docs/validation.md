@@ -1,0 +1,40 @@
+# Validation record
+
+MacCheck 1.0.0 was built and exercised on GitHub-hosted Macs. These are virtualized environments. This confirms software paths, architecture compatibility on those runners and particular outputs. It **does not** establish accuracy on any individual MacBook.
+
+## What ran
+
+| Environment | Evidence |
+| --- | --- |
+| [Intel, macOS 15](https://github.com/maximally0/Maccheck/actions/runs/51931968291) | 121 XCTest cases, 120 passed, one explicitly opt-in integration test skipped, no failures. A real short Metal workload, seven Quick Scan probes, CLI integration and optimized Intel build succeeded. The app exported and reopened its redacted ZIP, and rejected an attempted overwrite and symlink import. |
+| [Apple silicon, macOS 26](https://github.com/maximally0/Maccheck/actions/runs/51931358897) | The 5374913 build ran 120 XCTest cases with a single opt-in skip and zero failures. The native UI capture verified local key events, performed a live Quick Scan and reopened a report. Both app variants started on Apple silicon. The job mounted the disk images and verified the application inside each. |
+| [Live Standard Inspection](https://github.com/maximally0/Maccheck/actions/runs/51930072291) | The optimized 4927087 build completed 11 checks in 167.484 seconds on macOS 26. The CPU, Metal compute and rendering, memory patterns and temporary-file transfers verified their outputs. This completion time is test evidence, never a MacBook baseline. |
+| [Apple silicon, macOS 15](https://github.com/maximally0/Maccheck/actions/runs/51930773179) | The 689828f build also passed the Swift, app capture, CLI, universal packaging and disk image checks on macOS 15. |
+| Linux, Swift 6.1.2 | 114 portable tests passed in both debug and optimized builds. This covers parsing, redaction, scoring, safety, reference matching, workload logic, ZIP integrity and report round trips. Linux does not compile the macOS UI. |
+| Offline report | A synthetic redacted ZIP had 22 files. A browser opened the HTML locally at widths of 1360, 1024, 390 and 320 pixels. The checks covered light and dark appearance, all 89 fixture observations, 57 checklist items and navigation. There were no external network requests. |
+| Shell fixtures | Seven synthetic cases cover management, absent readings, an Apple Fabric SSD, an external disk, a local negative enrollment reading, a virtual host and an ADE-positive result. The standalone shell script also ran on macOS. |
+| Distribution tooling | ShellCheck passed for the fallback and packaging scripts. Actionlint passed for the GitHub Actions workflows. The printable checklist has 14 form fields and its QR code decoded to the public repository URL. |
+
+The app rejects a positive virtualization indicator for purchase purposes. Seeing **Do not pay** in a runner's report is expected. The guest may expose only a simulated display and local filesystem. It cannot provide a meaningful physical SSD identity, battery discharge history or panel inspection.
+
+## What remains unverified
+
+- The minimum deployment target is macOS 13. Both executable slices are checked. Actual launches on macOS 13 and 14, and on every later OS update, still need compatibility testing.
+- No physical MacBook was available for this release validation. Real battery wear, health, replacement history, charging, optional AppleSMC readings, fans, CPU and GPU temperatures, SSD wear, physical memory faults and real-world performance require hardware. A VM passing a Metal test says nothing about the panel or discrete GPU in a particular laptop.
+- Camera and microphone permission prompts, built-in audio quality, Touch ID, the display, every key and port, Bluetooth, Wi-Fi, sleep and lid behaviour must be tested on a physical device.
+- No simulated parser result is a live activation, MDM, recovery or corporate-release test. The buyer still has to witness the seller’s transfer and online setup. No real seller data, erasure or account change was needed in testing.
+- The initial build uses local ad hoc signatures. Apple Developer ID signing, Apple notarization and a clean web-download launch with quarantine on a physical retail Mac remain separate release checks.
+- The performance reference database has no eligible cohorts. Results of virtual machines and developer computers are excluded from expected performance figures.
+
+## Field validation checklist
+
+Use dedicated test devices with explicit authorization. Record only the model identifier, OS and app version, the expected signal, actual status and steps to reproduce. Remove identifiers and never publish private reports.
+
+1. On a stock Ventura Intel notebook and on Apple silicon with current macOS, verify the checksums, open the download through Finder, test the keyboard-only workflow and repeat in dark appearance. Leave security features enabled.
+2. Include a fanless Air, an actively cooled Pro and a machine with older Intel graphics. Compare System Information, Battery Health, Disk Utility and the order receipt with recorded readings. Check for missing or mismatched values. Confirm absent sensors remain labelled.
+3. Try denying microphone and camera access, then authorize them individually on a designated test account. Confirm previews stop on navigation and timeout. Test the keyboard layout, speakers and each applicable connector using known-good accessories.
+4. Run a Standard scan with a suitable adapter. Cancel at each stage on separate runs, checking that the report remains partial. Verify a controlled discharge only on a safe, healthy battery. Do not intentionally overheat, drain or damage equipment.
+5. Reopen a redacted ZIP's `report.json` after a restart. Enter Apple Diagnostics codes, inspect untested checks and verify a new ZIP without overwriting the original. Confirm serial numbers, network details, paths and unselected notes are absent from every member.
+6. For ownership coverage, use a lab device with a known configuration and a consenting owner. Record whether reported states match the administrator’s records. Never bypass a restriction or reset a production device to test this software.
+
+See also [the compatibility matrix](probes.md#model-coverage), [benchmark procedures](benchmarks.md#reproducing-the-tests), [release checks](releases.md) and [contribution guidance](../CONTRIBUTING.md).
