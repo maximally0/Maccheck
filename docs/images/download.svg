@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 310 68" width="310" height="68" role="img" aria-labelledby="title">
+  <title id="title">Download MacCheck for Apple silicon and Intel</title>
+  <defs><linearGradient id="teal" x2="0" y2="1"><stop stop-color="#08756d"/><stop offset="1" stop-color="#075e59"/></linearGradient></defs>
+  <rect x="1" y="1" rx="15" width="308" height="66" fill="url(#teal)" stroke="#32958a" stroke-width="1.5"/>
+  <path d="M40 18v22m-9-9 9 9 9-9M26 41v4a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-4" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, Arial, sans-serif">
+    <text x="76" y="32" fill="#fff" font-size="19.5" font-weight="bold">Download MacCheck</text>
+    <text x="76" y="50" fill="#d9f9f4" font-size="13.5">Apple silicon &amp; Intel · Universal DMG</text>
+  </g>
+</svg>
