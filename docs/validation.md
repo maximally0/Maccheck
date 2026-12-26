@@ -2,6 +2,22 @@
 
 MacCheck 1.0.1 was built and exercised on GitHub-hosted Macs. These are virtualized environments. This confirms software paths, architecture compatibility on those runners and particular outputs. It **does not** establish accuracy on any individual MacBook.
 
+## Published files
+
+[MacCheck v1.0.1](https://github.com/maximally0/Maccheck/releases/tag/v1.0.1) comes from [commit 4dfcca2](https://github.com/maximally0/Maccheck/tree/4dfcca2e8deffafbdcd39c12b20ab3520bd22325). The [release workflow](https://github.com/maximally0/Maccheck/actions/runs/51934408098) built both architectures, checked the disk images, tested the packaged universal app on another Intel host and published five assets. Apple Developer ID credentials were unavailable. The signatures are ad hoc.
+
+On 26 December 2026, [a separate download test](https://github.com/maximally0/Maccheck/actions/runs/51935243489) fetched the public files without credentials. Each runner checked the SHA-256 manifest, executable architectures and deployment target, compared the fallback script with the source tag and mounted the disks read-only. The universal disk image and ZIP contained identical executable bytes. Each launch below checked that the executable remained running for five seconds.
+
+| Released app | Intel · macOS 15 | Apple silicon · macOS 26 |
+| --- | --- | --- |
+| Universal ZIP expanded with ditto | Launched | Launched |
+| Universal DMG, app on mounted volume | Launched | Launched |
+| ARM-only DMG, app on mounted volume | Signature verified, incompatible with Intel | Launched |
+
+An independent download from each **latest** link in the README also returned HTTP 200. All five files matched the release workflow artifacts byte for byte and the digests in GitHub’s release metadata. The published universal DMG is 3,501,520 bytes. Its SHA-256 for **v1.0.1 only** is `c2ffd56919e68faf8d5954cd39603dd9df773e68c7c659ce40293f29ff08c769`. See the [versioned checksum file](https://github.com/maximally0/Maccheck/releases/download/v1.0.1/SHA256SUMS.txt) for all four payloads.
+
+These checks used direct process launches. A browser download followed by double-clicking in Finder can still trigger Gatekeeper. Use the [first-time guide](first-mac.md#4-open-maccheck) and keep security protections enabled.
+
 ## What changed before publication
 
 An [independent Intel run](https://github.com/maximally0/Maccheck/actions/runs/51933749548) of the v1.0.0 candidate exposed a Metal loader assertion as a SwiftUI Canvas first drew a live graph. The normal scan and short Metal test had both passed. The v1.0.0 release was stopped before publication. Its source tag remains available for traceability.
