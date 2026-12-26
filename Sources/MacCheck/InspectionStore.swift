@@ -135,6 +135,14 @@ final class InspectionStore: ObservableObject {
         choose(.quick)
         startConfirmed(plan)
     }
+
+    func startCancellationCheck() {
+        guard ProcessInfo.processInfo.environment["CI"] == "true", !isRunning,
+              ProcessInfo.processInfo.environment["MACCHECK_CHECK_CANCELLATION"] == "1" else { return }
+        choose(.standard)
+        selection = [.cpu]
+        startConfirmed(plan)
+    }
     #endif
 
     private func startConfirmed(_ next: ScanPlan) {

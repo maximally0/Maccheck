@@ -54,7 +54,11 @@ number() {
     if [ "${#1}" -le 16 ]; then printf '%s' "$1"; fi
 }
 plist() {
-    /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null || :
+    # Some releases print missing-key errors on stdout. Only accept successful reads.
+    local extracted
+    if extracted=$(/usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null); then
+        printf '%s' "$extracted"
+    fi
 }
 system_value() {
     /usr/sbin/sysctl -n "$1" 2>/dev/null || :
@@ -79,7 +83,8 @@ local_flag() {
 record() {
     # Fixed labels, strict text grammar and single-line values protect every output format.
     local label="$1" value="$2" status="${3:-Observed}"
-    if [ -z "$value" ] || [ "${#value}" -gt 110 ] || ! printf '%s\n' "$value" | grep -Eq '^[A-Za-z0-9_()% +.,:/-]+$' || [[ "$value" = *$'\n'* ]]; then
+    local grammar='^[A-Za-z0-9_()% +.,:/-]+$'
+    if [ -z "$value" ] || [ "${#value}" -gt 110 ] || ! [[ "$value" =~ $grammar ]]; then
         value='Unavailable'
         status='Inconclusive'
     fi
@@ -94,6 +99,9 @@ amount() {
 model=$(system_value hw.model)
 if ! [[ "$model" =~ ^(Mac|MacBook|MacBookPro|MacBookAir|Macmini|iMac|iMacPro|MacPro|VirtualMac)[0-9]{1,3},[0-9]{1,3}$ ]]; then model=''; fi
 record "Model identifier" "$model"
+if [[ "$model" = VirtualMac* ]] || [ "$(system_value kern.hv_vmm_present)" = 1 ]; then
+    record "Virtual machine" "Inspect the physical Mac directly" STOP
+fi
 chip=$(system_value machdep.cpu.brand_string)
 case "$chip" in
     Apple\ M[0-9]*|Apple\ A[0-9]*|Intel*) chip=${chip%% @*} ;;
@@ -269,6 +277,7 @@ List all missing evidence, including physical tests, Apple Diagnostics, traceabl
 PROMPT
 (cd "$work" && /usr/bin/zip -q -X report.zip maccheck-report/*)
 /usr/bin/unzip -tqq "$work/report.zip"
+if [ -e "$output" ] || [ -L "$output" ]; then echo "Choose a new destination." >&2; exit 73; fi
 (set -C; cat "$work/report.zip" > "$output")
 cat "$root/summary.txt"
 printf '\nSaved ZIP: %s\n' "$output"

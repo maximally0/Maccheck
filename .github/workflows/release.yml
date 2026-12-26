@@ -32,6 +32,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: scripts/ci-release.sh
+      - name: Validate bundle metadata, architecture targets and download contents
+        run: python3 scripts/verify-downloads.py dist "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
@@ -42,8 +44,34 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
-  publish:
+  verify-intel:
     needs: package
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist
+      - name: Verify and start the packaged universal application on Intel
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          shasum -a 256 -c SHA256SUMS.txt
+          ditto -x -k MacCheck.app.zip "$RUNNER_TEMP/unpacked"
+          app="$RUNNER_TEMP/unpacked/MacCheck.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun lipo "$app/Contents/MacOS/MacCheck" -verify_arch x86_64 arm64
+          "$app/Contents/MacOS/MacCheck" &
+          pid=$!
+          sleep 5
+          kill -0 "$pid"
+          kill -TERM "$pid"
+          wait "$pid" || [[ "$?" -eq 143 ]]
+          echo 'Packaged universal app startup smoke test passed on Intel'
+  publish:
+    needs: [package, verify-intel]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -68,7 +96,7 @@ jobs:
           if [[ "$SIGNING" = notarized ]]; then
             echo '**Developer ID signed and Apple-notarized.**' > ../notes.md
           elif [[ "$SIGNING" = ad-hoc ]]; then
-            echo '**No Developer ID or Apple notarization.** This build has local ad hoc signatures. Gatekeeper may block it. Verify the checksums first. Follow the app-specific steps in the guide with the seller’s permission. Never disable security features.' > ../notes.md
+            echo '**No Developer ID or Apple notarization.** This build has local ad hoc signatures. Gatekeeper may block it. Verify the checksums first. Follow the app-specific steps in the guide with permission from the seller. Never disable security features.' > ../notes.md
           else
             exit 1
           fi

@@ -88,7 +88,8 @@ struct BenchConfiguration: Equatable, Codable {
 
     init?(context: RunContext, initial: BenchSnapshot, backgroundCPU: Double?, selectedGPU: String?,
           workingSetBytes: Int? = nil) {
-        guard let backgroundCPU, (0...100).contains(backgroundCPU),
+        guard !context.prior.contains(where: { $0.id == "security.guest" }),
+              let backgroundCPU, (0...100).contains(backgroundCPU),
               initial.thermal != .unavailable, initial.onAC != nil, initial.lowPower != nil else { return nil }
         func value(_ id: String) -> String? {
             let observations = context.prior.filter {

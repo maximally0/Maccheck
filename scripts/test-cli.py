@@ -83,6 +83,20 @@ def check_fixture(kind):
             overrides = overrides.replace("echo Physical", "echo Unknown")
         if kind == "external":
             overrides = overrides.replace("Apple Fabric", "USB")
+        if kind in ("guest", "clear", "ade"):
+            overrides += """
+mock_profiles() {
+    echo "MDM enrollment: No"
+    echo "Enrolled via Automated Device Enrollment: No"
+}
+"""
+            overrides = overrides.replace("echo activation_lock_enabled", "echo activation_lock_disabled")
+            # Model how a missing plutil key can still write stdout on failure.
+            overrides = overrides.replace("WholeDisks.0|DeviceIdentifier)", "WholeDisks.1) echo 'Missing key'; return 1 ;;\n        WholeDisks.0|DeviceIdentifier)")
+            if kind == "guest":
+                overrides = overrides.replace("hw.physicalcpu|hw.logicalcpu)", "kern.hv_vmm_present) echo 1 ;;\n        hw.physicalcpu|hw.logicalcpu)")
+            if kind == "ade":
+                overrides = overrides.replace("Enrolled via Automated Device Enrollment: No", "Enrolled via ADE: Yes")
         src = src.replace("usage() {", overrides + "\nusage() {")
         test_script.write_text(src)
         result = subprocess.run(["/bin/bash", str(test_script), str(root)], capture_output=True,
@@ -106,6 +120,15 @@ def check_fixture(kind):
                 assert "pending" in data["decision"]
                 assert fields["MDM enrollment"]["status"] == "Inconclusive"
                 assert fields["SMART status"]["value"] == "Unavailable"
+            elif kind in ("guest", "clear", "ade"):
+                assert fields["Internal disk"]["value"] == "500.3 GB"
+                assert fields["MDM enrollment"]["value"] == "No local enrollment reported"
+                if kind == "clear":
+                    assert fields["Enrolled via DEP"]["value"] == "No local enrollment reported"
+                    assert "pending" in data["decision"]
+                else:
+                    assert fields["Virtual machine" if kind == "guest" else "Enrolled via DEP"]["status"] == "STOP"
+                    assert "Do not pay" in data["decision"]
             else:
                 assert "Do not pay" in data["decision"]
                 for key in ["MDM enrollment", "Enrolled via DEP", "Activation Lock"]:
@@ -127,3 +150,6 @@ if __name__ == "__main__":
     check_fixture("missing")
     check_fixture("fabric")
     check_fixture("external")
+    check_fixture("clear")
+    check_fixture("guest")
+    check_fixture("ade")

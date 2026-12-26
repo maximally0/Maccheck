@@ -622,6 +622,16 @@ final class ProbeEnvironmentTests: XCTestCase {
         }
     }
 
+    func testVirtualMachineCannotValidateHostsOwnershipOrSpecification() {
+        for probe in [HardwareProbe(machineID: "VirtualMac2,1"), HardwareProbe(machineID: "Mac14,2", runningAsGuest: true)] {
+            let evidence = probe.findings()
+            XCTAssertTrue(evidence["security.guest"]?.critical == true)
+            XCTAssertEqual(Assessment(phase: .completed, findings: evidence).decision, "Do not pay")
+            XCTAssertFalse(ScanPlan.shouldStop(after: evidence))
+        }
+        XCTAssertNil(HardwareProbe(machineID: "Mac14,2").findings()["security.guest"])
+    }
+
     #if os(macOS)
     func testMacOSProcessDrainOutputBoundsTimeoutAndExit() {
         let probe = LocalProbe(context: RunContext())

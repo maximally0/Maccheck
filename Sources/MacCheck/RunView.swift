@@ -45,7 +45,7 @@ struct RunView: View {
     private var configuration: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 23) {
+                VStack(alignment: .leading, spacing: 17) {
                     HStack(alignment: .center, spacing: 15) {
                         VStack(alignment: .leading, spacing: 11) {
                             Text("PRE-PURCHASE INSPECTION")
@@ -61,7 +61,7 @@ struct RunView: View {
                         }
                         Spacer(minLength: 10)
                         LaptopArtwork()
-                            .frame(width: 190, height: 129)
+                            .frame(width: 190, height: 116)
                             .accessibilityHidden(true)
                     }
                     .padding(.top, 6)
@@ -105,16 +105,13 @@ struct RunView: View {
                     Divider()
                     HStack(spacing: 12) {
                         Image(systemName: "tag").font(.title3).foregroundStyle(Color.inspection)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Compare the listing").fontWeight(.medium)
-                            Text("Enter the seller’s claims now or after the scan.").foregroundStyle(.secondary)
-                        }
+                        Text("Compare this Mac with the seller’s listing.").fontWeight(.medium)
                         Spacer()
                         Button("Seller details") { store.navigate(.listing) }
                     }
                 }
                 .frame(maxWidth: 780, alignment: .leading)
-                .padding(.horizontal, 36).padding(.vertical, 27)
+                .padding(.horizontal, 36).padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
             }
             Divider()

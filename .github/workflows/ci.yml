@@ -24,7 +24,9 @@ jobs:
           swift --version
           MACCHECK_FIXTURE_EXPORT="$RUNNER_TEMP/fixture.zip" swift test
           /usr/bin/unzip -tq "$RUNNER_TEMP/fixture.zip"
-      - name: Capture native views
+      - name: Capture native views, cancel a live workload and reopen both reports
+        env:
+          MACCHECK_CHECK_CANCELLATION: '1'
         run: |
           mkdir -p "$RUNNER_TEMP/screens"
           MACCHECK_CAPTURE_DIRECTORY="$RUNNER_TEMP/screens" MACCHECK_CAPTURE_ICON="$PWD/Resources/AppIcon.png" "$(swift build --show-bin-path)/MacCheck"
@@ -41,7 +43,9 @@ jobs:
         run: scripts/check-cli.sh
       - name: Package and verify both disk images and the universal ZIP
         if: always() && !cancelled() && steps.tests.outcome == 'success'
-        run: scripts/package.sh
+        run: |
+          scripts/package.sh
+          python3 scripts/verify-downloads.py dist "$(./maccheck-cli.sh --version)"
       - name: Upload tested packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

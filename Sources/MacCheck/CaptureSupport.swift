@@ -62,6 +62,9 @@ enum CaptureSupport {
                 store.navigate(.report)
                 try await Task.sleep(nanoseconds: 800_000_000)
                 try snapshot(view, name: "review", directory: directory)
+                if ProcessInfo.processInfo.environment["MACCHECK_CHECK_CANCELLATION"] == "1" {
+                    try await cancelLiveRun(store, view: view, directory: directory)
+                }
                 print("Captured actual MacCheck screens.")
                 exit(0)
             } catch {
@@ -69,6 +72,35 @@ enum CaptureSupport {
                 exit(1)
             }
         }
+    }
+
+    private static func cancelLiveRun(_ store: InspectionStore, view: NSView, directory: URL) async throws {
+        guard !ScanPlan.shouldStop(after: store.session.measurements) else {
+            print("Skipped app cancellation check because a safety check stopped the scan.")
+            return
+        }
+        store.startCancellationCheck()
+        for _ in 0..<300 {
+            if !store.isRunning || (store.active == .cpu && store.live.values.count >= 10) { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard store.session.phase != .stopped else {
+            print("Safety stop before cancellation check, no further load.")
+            return
+        }
+        guard store.active == .cpu, store.live.values.count >= 10 else { throw RenderError.partial }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        try snapshot(view, name: "live", directory: directory)
+        store.cancel()
+        for _ in 0..<100 where store.isRunning {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let partial = try verifyFiles(Report(store.session))
+        guard partial.phase == .cancelled, partial.assessment().score == nil,
+              partial.measurements.contains(where: {
+                  $0.id == "cpu.single.partial" && $0.status == .inconclusive && $0.samples.count >= 10
+              }) else { throw RenderError.partial }
+        print("The live app cancelled CPU work, retained completed windows and reopened an unscored partial report.")
     }
 
     /// Exercise the app's actual export and reopen APIs in a fresh private directory.
@@ -118,6 +150,6 @@ enum CaptureSupport {
         guard covered >= 36 else { throw RenderError.transparent }
     }
 
-    enum RenderError: Error { case window, bitmap, transparent, keyboard, inspection, fileSafety, importState, redaction }
+    enum RenderError: Error { case window, bitmap, transparent, keyboard, inspection, fileSafety, importState, redaction, partial }
 }
 #endif

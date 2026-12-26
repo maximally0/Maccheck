@@ -50,6 +50,17 @@ final class BenchSustainedTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(observations.first { $0.id == "battery.discharge" }?.samples.count ?? 0, 110)
         XCTAssertEqual(observations.first { $0.id == "battery.endurance" }?.confidence, .low)
         XCTAssertEqual(observations.first { $0.id == "battery.endurance" }?.status, .info)
+        var inspection = Inspection()
+        inspection.mode = .forensic
+        inspection.selected = [.discharge]
+        inspection.completed = [.discharge]
+        inspection.phase = .completed
+        inspection.measurements = observations
+        let report = Report(inspection)
+        let reopened = try Report.reopen(Report.encode(report))
+        XCTAssertEqual(reopened.measurements.first { $0.id == "thermal.discharge" }?.samples,
+                       observations.first { $0.id == "thermal.discharge" }?.samples)
+        XCTAssertTrue(try report.zip().starts(with: [0x50, 0x4b, 0x03, 0x04]))
     }
 }
 #endif

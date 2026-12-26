@@ -169,6 +169,7 @@ struct HardwareProbe {
     var gpuCores: Int?
     var coreCounts: [String: Int] = [:]
     var physicalBytes: UInt64 = 0
+    var runningAsGuest = false
 
     /// The positions of the per-cluster fields have changed across chip
     /// generations. Check the total only and take labels from the kernel.
@@ -191,6 +192,16 @@ struct HardwareProbe {
         let catalog = MacBookCatalog.model(modelID, part: sku)
         let source = "System Information · Hardware"
         var result: [Finding] = []
+        let virtualModel = [ownID, spID].compactMap { $0 }.contains { id in
+            ["VirtualMac", "VMware", "Parallels"].contains(where: id.hasPrefix)
+        }
+        if runningAsGuest || virtualModel {
+            result.append(Finding("security.guest", .security, "Virtual machine detected",
+                                  "Physical Mac unverified", status: .failed,
+                                  detail: "This session can describe virtual hardware. Recheck directly in the Mac’s own macOS before considering a purchase. A virtual device cannot verify the host’s configuration or locks.",
+                                  source: virtualModel ? "Virtual model identifier" : "sysctl · kern.hv_vmm_present",
+                                  confidence: .medium, critical: true))
+        }
         result.append(Finding("hardware.model", .hardware, "Model", catalog ?? category ?? "Model not identified",
                               status: catalog == nil ? .inconclusive : .info,
                               detail: catalog == nil ? "Check About This Mac and Apple's model lookup." :
@@ -313,6 +324,7 @@ extension LocalProbe {
         let graphics = Self.registry("AGXAccelerator", keys: ["gpu-core-count"])
         var stats = HardwareProbe()
         stats.machineID = Self.sysText("hw.model")
+        stats.runningAsGuest = Self.sysCount("kern.hv_vmm_present") == 1
         stats.serial = expert["IOPlatformSerialNumber"] as? String
         stats.chipName = Self.sysText("machdep.cpu.brand_string")
         stats.gpuName = MTLCreateSystemDefaultDevice()?.name

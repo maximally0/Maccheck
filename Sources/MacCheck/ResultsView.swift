@@ -143,7 +143,12 @@ struct ResultsView: View {
     }
 
     private var summaryLine: String {
-        let parts = ["hardware.model", "hardware.chip", "hardware.memory", "storage.capacity"].compactMap { store.session.result($0) }
+        if store.session.result("security.guest") != nil {
+            return "Virtual machine · Inspect the physical Mac directly"
+        }
+        let parts = ["hardware.model", "hardware.chip", "hardware.memory", "storage.capacity"].compactMap { key in
+            store.session.measurements.first { $0.id == key && !$0.sensitive && [.info, .passed, .warning].contains($0.status) }?.value
+        }
         return parts.isEmpty ? "Configuration not yet established" : parts.joined(separator: "  ·  ")
     }
 
