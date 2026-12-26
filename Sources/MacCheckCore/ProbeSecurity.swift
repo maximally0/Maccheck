@@ -17,11 +17,12 @@ struct SecurityProbe {
 
     private func enrollmentStatus(_ field: String) -> Bool? {
         let values = lines(enrollment).compactMap { line in
-            ProbeValue.capture(line, #"^(?:"# + field + #")\s*:\s*(yes|no)(?:\s+\((?:User Approved|Device Enrollment|Automated Device Enrollment)\))?\s*$"#)
+            ProbeValue.capture(line, #"^(?:"# + field + #")\s*:\s*(.*)$"#)?.lowercased()
         }
-        // A positive restriction must never be hidden by a later negative line.
-        if values.contains(where: { $0.lowercased() == "yes" }) { return true }
-        if values.count == 1, values.first?.lowercased() == "no" { return false }
+        // A positive status outranks conflicting negative lines. macOS can add
+        // an approval or enrollment qualifier. Never persist the qualifier.
+        if values.contains(where: { $0 == "yes" || $0.hasPrefix("yes (") }) { return true }
+        if values == ["no"] { return false }
         return nil
     }
 
@@ -57,15 +58,20 @@ struct SecurityProbe {
     }
 
     func findings() -> [Finding] {
-        let hardware = ProbeValue.rows(profile["SPHardwareDataType"]).first ?? [:]
-        let bridge = ProbeValue.rows(profile["SPiBridgeDataType"]).first ?? [:]
+        let hardware = ProbeValue.rows(profile["SPHardwareDataType"])
+        let bridge = ProbeValue.rows(profile["SPiBridgeDataType"])
+        let states = hardware.map { ProbeValue.text($0["activation_lock_status"])?.lowercased() ?? "" }
         let activation: Bool?
-        switch ProbeValue.text(hardware["activation_lock_status"])?.lowercased() {
-        case "activation_lock_enabled", "enabled": activation = true
-        case "activation_lock_disabled", "disabled": activation = false
-        default: activation = nil
+        if states.contains(where: { ["activation_lock_enabled", "enabled"].contains($0) }) {
+            activation = true
+        } else if states.count == 1 && ["activation_lock_disabled", "disabled"].contains(states[0]) {
+            activation = false
+        } else {
+            activation = nil
         }
-        let mdm = enrollmentStatus("MDM enrollment")
+        let server = lines(enrollment).contains { ProbeValue.capture($0, #"^MDM server\s*:\s*(https?://\S+)$"#) != nil }
+        let status = enrollmentStatus("MDM enrollment")
+        let mdm = server && status != true ? nil : status
         let ade = enrollmentStatus("Enrolled via DEP|Enrolled via ADE|Enrolled via Automated Device Enrollment")
         let enrollmentSource = "profiles status · local enrollment"
         var result = [
@@ -87,21 +93,28 @@ struct SecurityProbe {
                     source: "Apple Support · 123123 and 123128", confidence: .low)
         ]
 
-        let boot: String?
-        switch ProbeValue.text(bridge["ibridge_secure_boot"])?.lowercased() {
-        case "full security", "full": boot = "Full Security"
-        case "medium security", "medium": boot = "Medium Security"
-        case "reduced security", "reduced": boot = "Reduced Security"
-        case "permissive security", "permissive": boot = "Permissive Security"
-        case "no security", "disabled": boot = "No Security"
-        default: boot = nil
+        if server && mdm != true {
+            result.append(Finding("security.mdmserver", .security, "Management server reference", "Review required", status: .warning,
+                                  detail: "A management server was reported without a clear enrollment status. Ask for proof of organizational release before proceeding.",
+                                  source: enrollmentSource, critical: true))
         }
+        let policies = bridge.compactMap { row -> String? in
+            switch ProbeValue.text(row["ibridge_secure_boot"])?.lowercased() {
+            case "full security", "full": return "Full Security"
+            case "medium security", "medium": return "Medium Security"
+            case "reduced security", "reduced": return "Reduced Security"
+            case "permissive security", "permissive": return "Permissive Security"
+            case "no security", "disabled": return "No Security"
+            default: return nil
+            }
+        }
+        let boot = policies.first { $0 != "Full Security" } ?? (bridge.count == 1 ? policies.first : nil)
         result.append(Finding("security.boot", .security, "Startup security policy", boot ?? "Not exposed or unrecognised",
                               status: boot.map { $0 == "Full Security" ? Status.info : .warning } ?? .inconclusive,
                               detail: "Ask the seller to explain non-default security. Check Startup Security Utility in Recovery on supported Macs without changing it.",
                               source: "System Information · iBridge"))
         let protections: [(String, String, String?, String, String)] = [
-            ("sip", "System Integrity Protection", sip, #"^System Integrity Protection status:\s*(enabled|disabled|unknown)(?: \(.*\))?\.?$"#, "csrutil status"),
+            ("sip", "System Integrity Protection", sip, #"^System Integrity Protection status:\s*(enabled|disabled|unknown)\.?$"#, "csrutil status"),
             ("ssv", "Authenticated root", signedVolume, #"^Authenticated Root status:\s*(enabled|disabled|unknown)\.?$"#, "csrutil authenticated-root status"),
             ("gatekeeper", "Gatekeeper assessments", gatekeeper, #"^assessments\s+(enabled|disabled)\.?$"#, "spctl --status")
         ]

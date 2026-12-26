@@ -2,7 +2,8 @@
 import XCTest
 @testable import MacCheckCore
 
-/// Opt-in only. Performs the same public scan as the app, using actual power and thermal state.
+/// Opt-in only. Run the public plan with actual power and thermal state.
+/// Extended runner checks omit unplugged discharge and all optional sensor reads.
 /// Logs fixed identifiers and completion counts only. Never log Finding values or raw diagnostics.
 final class BenchStandardIntegrationTests: XCTestCase {
     private let required: [Check: (verification: String, rates: [String])] = [
@@ -19,20 +20,26 @@ final class BenchStandardIntegrationTests: XCTestCase {
         "storage.capacity", "storage.smart", "storage.wear", "thermal.sensor.cpu",
         "thermal.sensor.gpu", "thermal.fans", "thermal.smc", "thermal.smc.cpu",
         "thermal.smc.gpu", "thermal.smc.fans", "thermal.cpu.limits", "thermal.gpu.limits",
-        "cpu.frequency", "gpu.driverload", "memory.pressure", "memory.swap", "memory.available"
+        "cpu.frequency", "gpu.utilization", "memory.pressure", "memory.swap", "memory.available"
     ]
 
     func testStandardWithLiveMacSignals() throws {
         let environment = ProcessInfo.processInfo.environment
-        guard environment["MACCHECK_STANDARD_INTEGRATION"] == "1" else {
-            throw XCTSkip("Live Standard Inspection requires MACCHECK_STANDARD_INTEGRATION=1 and permission.")
+        let extended = environment["MACCHECK_EXTENDED_INTEGRATION"] == "1"
+        guard extended || environment["MACCHECK_STANDARD_INTEGRATION"] == "1" else {
+            throw XCTSkip("Live workloads require explicit opt-in and permission.")
         }
-        var selection = Mode.standard.checks
-        if environment["MACCHECK_SMC_INTEGRATION"] == "1" { selection.insert(.sensors) }
-        let plan = ScanPlan(mode: .standard, selection: selection)
-        XCTAssertFalse(plan.checks.contains(.discharge))
-        XCTAssertFalse(plan.checks.contains(.filesystem))
-        XCTAssertEqual(plan.writesMiB, 204)
+        let mode: Mode = extended ? .forensic : .standard
+        var selection = mode.checks.subtracting([.discharge, .filesystem, .sensors])
+        if !extended && environment["MACCHECK_SMC_INTEGRATION"] == "1" { selection.insert(.sensors) }
+        let plan = ScanPlan(mode: mode, selection: selection)
+        guard !plan.checks.contains(.discharge), !plan.checks.contains(.filesystem),
+              !extended || !plan.checks.contains(.sensors),
+              plan.writesMiB == (extended ? 476 : 204) else {
+            XCTFail("Refusing an unexpected runner inspection plan.")
+            return
+        }
+        print("MacCheck integration | profile | \(mode.rawValue) | discharge omitted | \(plan.writesMiB) MiB write cap")
         var observations = [Finding]()
         var executed = [String]()
         var verified = [String]()
@@ -47,7 +54,7 @@ final class BenchStandardIntegrationTests: XCTestCase {
             guard !ScanPlan.shouldStop(after: observations) else {
                 throw XCTSkip("Safety cutoff before \(check.rawValue). Remaining workloads were not executed.")
             }
-            let context = RunContext(mode: .standard, prior: observations)
+            let context = RunContext(mode: mode, prior: observations)
             let start = ProcessInfo.processInfo.systemUptime
             let rows = autoreleasepool { ScanPlan.run(check, context: context) }
             let elapsed = ProcessInfo.processInfo.systemUptime - start
@@ -84,10 +91,10 @@ final class BenchStandardIntegrationTests: XCTestCase {
                 let row = try XCTUnwrap(rows.first { $0.id == id }, "Missing \(id)")
                 XCTAssertFalse(row.samples.isEmpty, "No samples for \(id)")
                 XCTAssertTrue(row.samples.allSatisfy { $0.isFinite && $0 > 0 }, "Invalid sample in \(id)")
-                if check == .storageSpeed { XCTAssertEqual(row.samples.count, 3) }
+                if check == .storageSpeed { XCTAssertEqual(row.samples.count, extended ? 7 : 3) }
             }
             if check != .storageSpeed {
-                XCTAssertGreaterThanOrEqual(elapsed, check.estimate(.standard) - 1,
+                XCTAssertGreaterThanOrEqual(elapsed, check.estimate(mode) - 1,
                                             "Workload ended before the expected duration.")
             }
             verified.append(check.rawValue)

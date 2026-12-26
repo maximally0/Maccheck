@@ -212,7 +212,8 @@ final class BenchSession {
                                 detail: detail, source: "ProcessInfo, IOKit and Mach host statistics"))
         if !cpuLoads.isEmpty {
             let mean = cpuLoads.reduce(0, +) / Double(cpuLoads.count)
-            findings.append(Finding("\(prefix).utilization", check.area, "System CPU during \(check.title)",
+            let id = check == .cpu ? "cpu.utilization" : "\(prefix).systemcpu"
+            findings.append(Finding(id, check.area, "System CPU during \(check.title)",
                                     "\(BenchFormat.number(mean))% mean", detail: "All processes and cores combined.",
                                     source: "Mach CPU tick deltas", samples: cpuLoads))
         }

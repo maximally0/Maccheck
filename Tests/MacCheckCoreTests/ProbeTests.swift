@@ -148,8 +148,51 @@ final class ProbeBatteryTests: XCTestCase {
         XCTAssertEqual(BatteryProbe.current(1200), 1200)
         XCTAssertEqual(BatteryProbe.current(-1200), -1200)
         XCTAssertNil(BatteryProbe.current(1_000_000))
+        XCTAssertNil(BatteryProbe.current(1.25))
         XCTAssertNil(BatteryProbe.current(NSNull()))
         XCTAssertNil(BatteryProbe(registry: ["Voltage": 0]).sample?.voltageMV)
+    }
+
+    func testPowerProfileFallbackAndPrivatePackInformation() {
+        let data = """
+        {"SPPowerDataType":[
+          {"_name":"spbattery_information",
+           "sppower_battery_health_info":{"sppower_battery_health":"Good","sppower_battery_health_maximum_capacity":"86\u{00A0}%","sppower_battery_cycle_count":205},
+           "sppower_battery_charge_info":{"sppower_battery_is_charging":"TRUE","sppower_battery_state_of_charge":55},
+           "sppower_battery_model_info":{"sppower_battery_serial_number":"SYNTHETICPACK1","sppower_battery_firmware_version":"0a00",
+                                         "sppower_battery_cell_revision":"010a","sppower_battery_hardware_revision":"hidden-identifier"}},
+          {"_name":"sppower_ac_charger_information","sppower_ac_charger_watts":"70","sppower_battery_charger_connected":"TRUE"}
+        ]}
+        """
+        let battery = BatteryProbe(powerProfile: ProbeValue.json(Data(data.utf8)))
+        let rows = battery.findings(model: "Mac16,12")
+        XCTAssertEqual(battery.sample?.percent, 55)
+        XCTAssertEqual(battery.sample?.charging, true)
+        XCTAssertEqual(battery.sample?.onAC, true)
+        XCTAssertEqual(rows["battery.adapterwatts"]?.value, "70 W")
+        XCTAssertEqual(rows["battery.serial"]?.sensitive, true)
+        XCTAssertEqual(rows["battery.health"]?.value, "86%")
+        XCTAssertEqual(rows["battery.firmware"]?.value, "0a00")
+        XCTAssertEqual(rows["battery.cellrevision"]?.value, "010a")
+        XCTAssertNil(rows["battery.revision"])
+        XCTAssertFalse(String(describing: rows.filter { !$0.sensitive }).contains("SYNTHETICPACK1"))
+        XCTAssertFalse(String(describing: rows).contains("hidden-identifier"))
+    }
+
+    func testInstantaneousCurrentFailureModesAndNominalCapacity() {
+        var battery = BatteryProbe(registry: ["InstantAmperage": -420, "Amperage": 0, "AppleRawMaxCapacity": 4610,
+                                              "NominalChargeCapacity": 4800], source: ["Internal Failure": true])
+        let rows = battery.findings(model: nil)
+        XCTAssertEqual(rows["battery.current"]?.value, "-420 mA")
+        XCTAssertEqual(rows["battery.averagecurrent"]?.value, "0 mA")
+        XCTAssertEqual(rows["battery.nominal"]?.value, "4800 mAh")
+        XCTAssertEqual(rows["battery.failure"]?.critical, true)
+        battery.source = ["BatteryFailureModes": ["Cell Imbalance", "hidden-identifier"]]
+        let faults = battery.findings(model: nil)
+        XCTAssertEqual(faults["battery.failure"]?.value, "Cell Imbalance")
+        XCTAssertFalse(String(describing: faults).contains("hidden-identifier"))
+        battery.source = ["Is Present": false]
+        XCTAssertNil(battery.sample)
     }
 
     func testIntelAbsoluteCapacityFallbackAndServiceIndicators() {
@@ -249,6 +292,7 @@ final class ProbeSecurityTests: XCTestCase {
 
     func testUnrecognizedOutputNeverBecomesNo() {
         for text in [nil, "", "MDM enrollment: Not available", "MDM enrollment: No, but managed",
+                     "MDM enrollment: No (User Approved)", "MDM enrollment: No\nMDM enrollment: Unclear",
                      "error MDM enrollment: No", "MDM enrollment: No\nMDM enrollment: No", "Inscription MDM : non"] as [String?] {
             let r = SecurityProbe(enrollment: text).findings()
             XCTAssertEqual(r["security.mdm"]?.status, .inconclusive)
@@ -272,6 +316,21 @@ final class ProbeSecurityTests: XCTestCase {
             XCTAssertEqual(r[key]?.status, .warning)
         }
     }
+
+    func testConflictingManagementAndBootSignalsRequireReview() {
+        let probe = SecurityProbe(enrollment: "MDM enrollment: No\nMDM server: https://hidden.invalid/account\nEnrolled via ADE: Yes (hidden-type)",
+                                  profile: ["SPHardwareDataType": [["activation_lock_status": "disabled"], ["activation_lock_status": "enabled"]],
+                                            "SPiBridgeDataType": [["ibridge_secure_boot": "Full Security"], ["ibridge_secure_boot": "Reduced Security"]]],
+                                  sip: "System Integrity Protection status: enabled (unrecognized).")
+        let rows = probe.findings()
+        XCTAssertEqual(rows["security.mdm"]?.status, .inconclusive)
+        XCTAssertEqual(rows["security.mdmserver"]?.critical, true)
+        XCTAssertEqual(rows["security.ade"]?.critical, true)
+        XCTAssertEqual(rows["security.activation"]?.critical, true)
+        XCTAssertEqual(rows["security.sip"]?.status, .inconclusive)
+        XCTAssertEqual(rows["security.boot"]?.status, .warning)
+        XCTAssertFalse(String(describing: rows).contains("hidden"))
+    }
 }
 
 final class ProbeStorageTests: XCTestCase {
@@ -294,6 +353,69 @@ final class ProbeStorageTests: XCTestCase {
         var invalid = disk
         invalid.removeValue(forKey: "Internal")
         XCTAssertFalse(StorageProbe.isInternalPhysical(invalid, requested: "disk2"))
+    }
+
+    func testAppleFabricUnknownKindNeedsIndependentWholeDiskEvidence() {
+        let apple = disk.merging([
+            "VirtualOrPhysical": "Unknown", "ParentWholeDisk": "disk2", "Content": "GUID_partition_scheme",
+            "BusProtocol": "Apple Fabric", "Ejectable": false, "RemovableMediaOrExternalDevice": false
+        ]) { _, new in new }
+        XCTAssertFalse(StorageProbe.isInternalPhysical(apple, requested: "disk2"))
+        XCTAssertTrue(StorageProbe.isInternalPhysical(apple, requested: "disk2", listedAsPhysical: true))
+        let violations: ProbeMap = [
+            "BusProtocol": "USB", "ParentWholeDisk": "disk0", "Content": "Apple_APFS", "VirtualOrPhysical": "Virtual",
+            "WholeDisk": false, "SystemImage": true, "Internal": false, "Removable": true, "Ejectable": true,
+            "RemovableMediaOrExternalDevice": true, "SolidState": false
+        ]
+        for (key, value) in violations {
+            var suspect = apple
+            suspect[key] = value
+            XCTAssertFalse(StorageProbe.isInternalPhysical(suspect, requested: "disk2", listedAsPhysical: true), key)
+        }
+    }
+
+    func testDiskutilNamedSMARTCountersInRealPlistShape() throws {
+        var info = disk
+        info["SMARTDeviceSpecificKeysMayVaryNotGuaranteed"] = [
+            "AVAILABLE_SPARE": 99, "AVAILABLE_SPARE_THRESHOLD": 90, "PERCENTAGE_USED": 24,
+            "DATA_UNITS_READ_0": 1_000_000, "DATA_UNITS_READ_1": 0, "POWER_ON_HOURS_0": 556,
+            "POWER_ON_HOURS_1": 0, "MEDIA_ERRORS_0": 1, "MEDIA_ERRORS_1": 0, "TEMPERATURE": 311,
+            "UNSAFE_SHUTDOWNS_0": 43, "UNSAFE_SHUTDOWNS_1": 0, "IGNORED": "do-not-copy"
+        ] as ProbeMap
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        let rows = StorageProbe(info: ProbeValue.plist(data)).findings()
+        XCTAssertEqual(rows["storage.wear"]?.value, "24%")
+        XCTAssertEqual(rows["storage.read"]?.value, "0.512 TB")
+        XCTAssertEqual(rows["storage.hours"]?.value, "556 h")
+        XCTAssertEqual(rows["reliability.unsafe"]?.value, "43")
+        XCTAssertEqual(rows["storage.temperature"]?.value, "37.9 °C")
+        XCTAssertEqual(rows["storage.mediaerrors"]?.critical, true)
+        XCTAssertTrue(ScanPlan.shouldStop(after: rows))
+        XCTAssertNil(rows["storage.nvmecritical"], "A missing warning byte cannot become zero.")
+        XCTAssertNil(rows["storage.written"])
+        XCTAssertFalse(String(describing: rows).contains("do-not-copy"))
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+    }
+
+    func testDiskutilIncompleteCountersAndAbsentMetricsNeverInventZero() {
+        var info = disk
+        info["SMARTDeviceSpecificKeysMayVaryNotGuaranteed"] = [
+            "AVAILABLE_SPARE": 3, "AVAILABLE_SPARE_THRESHOLD": 5, "CRITICAL_WARNING": 4,
+            "PERCENTAGE_USED": -1, "MEDIA_ERRORS_0": 0, "MEDIA_ERRORS_1": 3,
+            "DATA_UNITS_READ_0": 678, "DATA_UNITS_WRITTEN_0": 0, "DATA_UNITS_WRITTEN_1": 1
+        ]
+        let rows = StorageProbe(info: info).findings()
+        XCTAssertEqual(rows["storage.wear"]?.status, .unsupported)
+        XCTAssertEqual(rows["storage.nvmecritical"]?.critical, true)
+        XCTAssertEqual(rows["storage.spare"]?.critical, true)
+        XCTAssertEqual(rows["storage.mediaerrors"]?.status, .inconclusive)
+        XCTAssertNil(rows["storage.read"])
+        XCTAssertNil(rows["storage.written"])
+        info["SolidState"] = false
+        XCTAssertNil(NVMeProbe(diskutil: info))
+        info["SolidState"] = true
+        info["SMARTDeviceSpecificKeysMayVaryNotGuaranteed"] = ["TEMPERATURE": 310]
+        XCTAssertNil(NVMeProbe(diskutil: info))
     }
 
     func testCapacityAndSMARTStatusAreSeparateFromWear() {
@@ -330,11 +452,13 @@ final class ProbeStorageTests: XCTestCase {
         bytes[128] = 23
         bytes[129] = 1
         bytes[144] = 4
+        bytes[196] = 3
         let r = try XCTUnwrap(NVMeProbe(bytes)).findings()
         XCTAssertEqual(r["storage.wear"]?.value, "12%")
         XCTAssertEqual(r["storage.written"]?.value, "0.512 TB")
         XCTAssertEqual(r["storage.temperature"]?.value, "32.9 °C")
         XCTAssertEqual(r["storage.hours"]?.value, "279 h")
+        XCTAssertEqual(r["storage.hotminutes"]?.value, "3 min")
         XCTAssertEqual(r["reliability.unsafe"]?.value, "4")
         XCTAssertEqual(r["storage.nvmecritical"]?.status, .passed)
         XCTAssertEqual(r["storage.mediaerrors"]?.value, "0")

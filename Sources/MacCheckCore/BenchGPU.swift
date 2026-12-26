@@ -142,7 +142,7 @@ final class BenchGPU {
         try runner.phase(session, render: false, seconds: total / 2, usage: &usage)
         try runner.phase(session, render: true, seconds: total / 2, usage: &usage)
         let mean = usage.isEmpty ? "Unavailable" : BenchFormat.number(usage.reduce(0, +) / Double(usage.count)) + "% mean"
-        session.findings.append(Finding("gpu.driverload", .gpu, "GPU utilization", mean,
+        session.findings.append(Finding("gpu.utilization", .gpu, "GPU utilization", mean,
                                         status: usage.isEmpty ? .unsupported : .info,
                                         detail: "Driver-dependent whole-device telemetry sampled between runs.",
                                         source: "IOKit PerformanceStatistics", confidence: .low, samples: usage))

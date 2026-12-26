@@ -145,7 +145,8 @@ struct ExtraSensorProbe {
 
     /// Only initial findings from this optional probe can enable resampling.
     static func canRepeat(_ prior: [Finding]) -> Bool {
-        prior.contains { row in
+        guard !ScanPlan.shouldStop(after: prior) else { return false }
+        return prior.contains { row in
             guard row.area == .thermal, row.source == source, row.status == .info, !row.sensitive else { return false }
             switch row.id {
             case "thermal.smc.cpu", "thermal.smc.gpu": return row.samples.contains { (1..<105).contains($0) }
@@ -174,12 +175,14 @@ final class SensorReadGate: @unchecked Sendable {
 private let sensorReadGate = SensorReadGate()
 
 extension LocalProbe {
+    func sensorSample() -> [Finding] { sensorSample(repeating: false) }
+
     func repeatSensorSample() -> [Finding] {
         guard !context.isCancelled(), ExtraSensorProbe.canRepeat(context.prior) else { return [] }
         return sensorSample(repeating: true)
     }
 
-    func sensorSample(repeating: Bool = false) -> [Finding] {
+    private func sensorSample(repeating: Bool) -> [Finding] {
         guard !context.isCancelled() else { return [] }
         if !repeating { context.progress(0.1, "Identifying supported sensor channels") }
         guard Self.sysCount("kern.hv_vmm_present") != 1,

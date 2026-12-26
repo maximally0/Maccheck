@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/native-intel.yml']
+    paths: ['.github/workflows/native-intel.yml', 'Sources/**', 'Tests/**', 'Package.swift', 'maccheck-cli.sh', 'scripts/**', 'Resources/**']
     tags: ['v*.*.*']
 permissions:
   contents: read

@@ -1,0 +1,24 @@
+name: Extended Mac workloads
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/extended-integration.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the extended workload budgets without battery discharge
+        env:
+          MACCHECK_EXTENDED_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
+          swift test -c release --filter BenchStandardIntegrationTests 2>&1 | tee "$RUNNER_TEMP/live-test.log"
+          grep -Fq 'MacCheck integration | profile | forensic | discharge omitted | 476 MiB write cap' "$RUNNER_TEMP/live-test.log"
+          grep -Fq 'MacCheck integration | verified workloads | cpu' "$RUNNER_TEMP/live-test.log"

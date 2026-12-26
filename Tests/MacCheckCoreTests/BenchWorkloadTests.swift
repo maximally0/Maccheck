@@ -188,6 +188,8 @@ final class BenchWorkloadTests: XCTestCase {
         guard (try? snapshot.checkSafety()) != nil else { throw XCTSkip("System is under pressure.") }
         let session = BenchSession(.gpu, context: RunContext())
         let results = session.run { try BenchGPU.run(session, seconds: 0.5) }
+        XCTAssertEqual(results.first { $0.id == "gpu.utilization" }?.title, "GPU utilization")
+        XCTAssertEqual(Set(results.map(\.id)).count, results.count)
         XCTAssertEqual(results.first { $0.id == "gpu.validation" }?.status, .passed,
                        results.map { $0.title + " " + $0.detail }.joined(separator: " · "))
     }

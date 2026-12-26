@@ -129,7 +129,7 @@ final class ProbeSensorTests: XCTestCase {
         XCTAssertFalse(ScanPlan.shouldStop(after: safe))
         XCTAssertEqual(safe.first?.samples, [50.75])
         XCTAssertTrue(safe.allSatisfy { $0.confidence == .low && $0.status != .passed })
-        let hot = probe.findings { key in key == .Tg0f ? 105 : nil }
+        let hot = probe.findings { key in key == .Tg0f ? 105 : 45 }
         XCTAssertTrue(ScanPlan.shouldStop(after: hot))
         XCTAssertFalse(ExtraSensorProbe.canRepeat(hot))
         let gate = SensorReadGate()

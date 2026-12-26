@@ -10,18 +10,24 @@ struct BatteryProbe {
     var powerProfile: ProbeMap = [:]
 
     private var pack: ProbeMap { ProbeValue.map(registry["BatteryData"]) }
-    private func powerSection(_ key: String) -> ProbeMap {
+    private var powerRecords: [ProbeMap] {
         let rows = ProbeValue.rows(powerProfile["SPPowerDataType"])
-        let batteries = rows + rows.flatMap { ProbeValue.rows($0["_items"]) }
-        return batteries.compactMap { $0[key] as? ProbeMap }.first ?? [:]
+        return rows + rows.flatMap { ProbeValue.rows($0["_items"]) }
+    }
+    private func powerSection(_ key: String) -> ProbeMap {
+        powerRecords.compactMap { $0[key] as? ProbeMap }.first ?? [:]
     }
     private var healthProfile: ProbeMap { powerSection("sppower_battery_health_info") }
     private var modelProfile: ProbeMap { powerSection("sppower_battery_model_info") }
+    private var chargeProfile: ProbeMap { powerSection("sppower_battery_charge_info") }
+    private var chargerProfile: ProbeMap {
+        powerRecords.first { $0["_name"] as? String == "sppower_ac_charger_information" } ?? [:]
+    }
 
     /// Signed battery current can be bridged as a two's-complement unsigned CFNumber.
     static func current(_ value: Any?) -> Double? {
-        guard let n = ProbeValue.number(value) else { return nil }
-        var signed = n.int64Value
+        guard let n = ProbeValue.number(value),
+              var signed = Int64(n.stringValue) ?? UInt64(n.stringValue).map({ Int64(bitPattern: $0) }) else { return nil }
         if signed > Int64(Int32.max) && signed <= Int64(UInt32.max) {
             signed = Int64(Int32(bitPattern: UInt32(signed)))
         }
@@ -63,7 +69,8 @@ struct BatteryProbe {
     }
 
     var sample: PowerSample? {
-        if ProbeValue.bool(registry["BatteryInstalled"]) == false || (registry.isEmpty && source.isEmpty) { return nil }
+        guard ProbeValue.bool(registry["BatteryInstalled"]) != false, ProbeValue.bool(source["Is Present"]) != false,
+              !registry.isEmpty || !source.isEmpty || !healthProfile.isEmpty || !chargeProfile.isEmpty else { return nil }
         var percent: Double?
         let pairs = [(source["Current Capacity"], source["Max Capacity"]),
                      (registry["CurrentCapacity"], registry["MaxCapacity"]),
@@ -74,6 +81,9 @@ struct BatteryProbe {
             percent = 100 * Double(current) / Double(max)
             break
         }
+        if percent == nil {
+            percent = ProbeValue.int(chargeProfile["sppower_battery_state_of_charge"], in: 0...100).map(Double.init)
+        }
         // Registry values are hundredths of a degree. IOPS defines its own
         // Temperature field in whole degrees. Never mix the two scales.
         let rawTemperature = ProbeValue.int(registry["Temperature"], in: 100...10_000)
@@ -82,14 +92,16 @@ struct BatteryProbe {
             ?? ProbeValue.int(source["Temperature"], in: 1...100).map(Double.init)
         let voltage = ProbeValue.int(registry["Voltage"], in: 1_000...30_000)
             ?? ProbeValue.int(source["Voltage"], in: 1_000...30_000)
-        let current = Self.current(registry["Amperage"]) ?? Self.current(registry["InstantAmperage"]) ?? Self.current(source["Current"])
+        let current = Self.current(registry["InstantAmperage"]) ?? Self.current(registry["Amperage"]) ?? Self.current(source["Current"])
         let connected: Bool?
         switch ProbeValue.text(source["Power Source State"]) {
         case "AC Power": connected = true
         case "Battery Power": connected = false
         default: connected = ProbeValue.bool(registry["ExternalConnected"])
+            ?? ProbeValue.bool(chargerProfile["sppower_battery_charger_connected"])
         }
         let charging = ProbeValue.bool(source["Is Charging"]) ?? ProbeValue.bool(registry["IsCharging"])
+            ?? ProbeValue.bool(chargeProfile["sppower_battery_is_charging"])
         return PowerSample(percent: percent, temperatureC: temperature,
                            onAC: connected, charging: charging, currentMA: current, voltageMV: voltage.map(Double.init))
     }
@@ -155,6 +167,11 @@ struct BatteryProbe {
         if let full {
             results.append(Finding("battery.full", .battery, "Full-charge capacity", "\(full) mAh", source: smbus))
         }
+        if let nominal = ProbeValue.int(registry["NominalChargeCapacity"] ?? pack["NominalChargeCapacity"], in: 200...40_000),
+           nominal != full {
+            results.append(Finding("battery.nominal", .battery, "Nominal charge capacity", "\(nominal) mAh",
+                                   detail: "Controller estimate. It can differ from the current full-charge limit.", source: smbus))
+        }
         if let remaining {
             results.append(Finding("battery.remaining", .battery, "Charge remaining", "\(remaining) mAh", source: smbus))
         }
@@ -189,14 +206,14 @@ struct BatteryProbe {
                                    detail: "Neither a system percentage nor comparable charge capacities were exposed.", source: system))
         }
         if let percent = sample.percent {
-            results.append(Finding("battery.charge", .battery, "State of charge", "\(ProbeValue.decimal(percent))%", source: iops))
+            results.append(Finding("battery.charge", .battery, "State of charge", "\(ProbeValue.decimal(percent))%", source: "IOKit or System Information"))
         }
         if let ac = sample.onAC {
-            results.append(Finding("battery.power", .battery, "Power source", ac ? "AC" : "Battery", source: iops, confidence: .high))
+            results.append(Finding("battery.power", .battery, "Power source", ac ? "AC" : "Battery", source: "IOKit or System Information", confidence: .high))
         }
         if let charging = sample.charging {
             results.append(Finding("battery.charging", .battery, "Charging", charging ? "Yes" : "No",
-                                   detail: "A full battery, charging optimisation or a weak adapter can pause charging.", source: iops))
+                                   detail: "A full battery, charging optimisation or a weak adapter can pause charging.", source: "IOKit or System Information"))
         }
         if let voltage = sample.voltageMV {
             results.append(Finding("battery.voltage", .battery, "Battery voltage", "\(Int(voltage)) mV", source: smbus))
@@ -204,6 +221,11 @@ struct BatteryProbe {
         if let current = sample.currentMA {
             results.append(Finding("battery.current", .battery, "Signed battery current", "\(Int(current)) mA",
                                    detail: "Positive indicates charge. Negative indicates discharge.", source: smbus))
+            if let average = Self.current(registry["Amperage"]), average != current {
+                results.append(Finding("battery.averagecurrent", .battery, "Controller average current", "\(Int(average)) mA",
+                                       detail: "Smoothing and power transitions can make this differ from the instantaneous reading.",
+                                       source: smbus))
+            }
             if let voltage = sample.voltageMV {
                 let watts = current * voltage / 1_000_000
                 results.append(Finding("battery.flow", .battery, "Net battery power", "\(ProbeValue.decimal(watts, 2)) W",
@@ -243,20 +265,39 @@ struct BatteryProbe {
             results.append(Finding("battery.manufacturer", .battery, "Reported manufacturer", maker,
                                    detail: "A reported name cannot establish authenticity.", source: smbus))
         }
-        let packSerial = registry["Serial"] ?? registry["BatterySerialNumber"] ?? pack["Serial"]
-        if let serial = ProbeValue.token(packSerial ?? source["Hardware Serial Number"], "[A-Za-z0-9-]{6,40}") {
-            results.append(Finding("battery.serial", .battery, "Battery serial number", serial, source: "IOKit · battery pack", sensitive: true))
+        let revisions = [("firmware_version", "firmware", "Pack firmware"),
+                         ("hardware_revision", "revision", "Pack hardware revision"),
+                         ("cell_revision", "cellrevision", "Cell revision")]
+        for (key, id, title) in revisions {
+            if let text = ProbeValue.token(modelProfile["sppower_battery_" + key], #"(?:0x)?[0-9a-fA-F]{1,8}"#) {
+                results.append(Finding("battery.\(id)", .battery, title, text, source: system))
+            }
         }
-        if let failures = source["BatteryFailureModes"] as? [String], !failures.isEmpty {
-            results.append(Finding("battery.failure", .battery, "Battery fault indicators", "\(failures.count) reported", status: .failed,
-                                   detail: "Stop testing and arrange an Apple service assessment.", source: iops, critical: true))
+        let serials = [registry["Serial"], registry["BatterySerialNumber"], pack["Serial"],
+                       source["Hardware Serial Number"], modelProfile["sppower_battery_serial_number"]]
+        if let serial = serials.compactMap({ ProbeValue.token($0, "[A-Za-z0-9-]{6,40}") }).first {
+            results.append(Finding("battery.serial", .battery, "Battery serial number", serial, source: "IOKit or System Information", sensitive: true))
+        }
+        let failures = source["BatteryFailureModes"] as? [Any] ?? []
+        if !failures.isEmpty || ProbeValue.bool(source["Internal Failure"]) == true {
+            // IOPSKeys.h defines these strings. Never expose arbitrary controller text.
+            let labels = ["Safety Over-Voltage", "Charge Over-Temperature", "Discharge Over-Temperature",
+                          "Cell Imbalance", "Charge FET", "Discharge FET", "Data Flush Fault", "Permanent AFE Comms",
+                          "Periodic AFE Comms", "Charge Over-Current", "Discharge Over-Current", "Open Thermistor",
+                          "Fuse Blown", "Externally Indicated Failure"]
+            let reported = Set(failures.compactMap { ProbeValue.text($0)?.lowercased() })
+            let known = labels.filter { reported.contains($0.lowercased()) }
+            results.append(Finding("battery.failure", .battery, "Battery fault indicators",
+                                   known.isEmpty ? "Battery failure indicated" : known.joined(separator: ", "),
+                                   status: .failed, detail: "Stop testing and arrange an Apple service assessment.", source: iops, critical: true))
         }
         if sample.onAC != false {
             let details = ProbeValue.map(registry["AdapterDetails"]).merging(adapter) { _, latest in latest }
-            if let power = ProbeValue.int(details["Watts"], in: 1...500) {
+            if let power = ProbeValue.int(details["Watts"], in: 1...500)
+                ?? ProbeValue.int(chargerProfile["sppower_ac_charger_watts"], in: 1...500) {
                 results.append(Finding("battery.adapterwatts", .battery, "Adapter power", "\(power) W",
                                        detail: "Reported adapter rating or negotiated power, independent of current consumption. Check the cable and printed label.",
-                                       source: iops))
+                                       source: "IOKit or System Information"))
             } else if sample.onAC == true {
                 results.append(Finding("battery.adapterwatts", .battery, "Adapter power", "Not exposed", status: .unsupported, source: iops))
             }
