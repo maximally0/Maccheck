@@ -26,8 +26,10 @@ struct PhysicalView: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                    .padding(.horizontal, 26)
-                    .padding(.top, 22)
+                    .frame(maxWidth: 830, alignment: .leading)
+                    .padding(.horizontal, 32)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 28)
                     .padding(.bottom, 16)
                 Divider()
                 ScrollView {
@@ -42,8 +44,8 @@ struct PhysicalView: View {
                         pageFooter
                             .padding(.top, 14)
                     }
-                    .frame(maxWidth: 880, alignment: .leading)
-                    .padding(.horizontal, 26)
+                    .frame(maxWidth: 830, alignment: .leading)
+                    .padding(.horizontal, 32)
                     .padding(.bottom, 28)
                     .frame(maxWidth: .infinity)
                 }
@@ -69,6 +71,9 @@ struct PhysicalView: View {
                     .font(.largeTitle.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                ProgressView(value: Double(complete), total: Double(max(1, counted.count)))
+                    .frame(width: 74)
+                    .accessibilityHidden(true)
                 Text("\(complete) of \(counted.count) \(isOwnership ? "required checks verified" : "checked")")
                     .font(.callout.weight(.medium))
                     .monospacedDigit()
@@ -76,7 +81,8 @@ struct PhysicalView: View {
             }
             Text(isOwnership ?
                  "Keep payment on hold until you witness each required step. No local scan can prove ownership or rule out future enrollment." :
-                 "Only you can mark a check as passed. Choose Skipped for missing features and Inconclusive if the result is uncertain.")
+                 "Click a circle to pass a check you tried. Use the menu for a failure, a skipped feature or an inconclusive result.")
+                .font(.system(size: 14)).lineSpacing(2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Picker("Inspection group", selection: selected) {
@@ -183,7 +189,7 @@ private struct BuyerNotice: View {
     let title: String
     let bodyText: String
     let symbol: String
-    var color = Color.accentColor
+    var color = Color.inspection
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -217,6 +223,7 @@ private struct AppleWebLink: View {
         if let url = URL(string: destination) {
             Link(destination: url) {
                 Label(title, systemImage: "arrow.up.right.square")
+                    .foregroundColor(.inspection)
             }
             .help("Open \(url.host ?? "Apple") in your browser. Internet access required.")
         }
@@ -232,11 +239,18 @@ private struct ManualCheckRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: response.status.manualIcon)
-                    .foregroundColor(response.status.manualColor)
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 20, height: 22)
-                    .accessibilityHidden(true)
+                if response.status == .untested || response.status == .passed {
+                    Button {
+                        response.status = response.status == .untested ? .passed : .untested
+                    } label: {
+                        symbol.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(response.status == .passed ? "Undo manual pass" : "Mark this check as manually passed")
+                    .accessibilityLabel(response.status == .passed ? "Undo pass for \(item.title)" : "Mark \(item.title) passed")
+                } else {
+                    symbol.accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(item.title).font(.headline)
@@ -284,6 +298,13 @@ private struct ManualCheckRow: View {
                     .padding(.leading, 32)
             }
         }
+    }
+
+    private var symbol: some View {
+        Image(systemName: response.status.manualIcon)
+            .foregroundColor(response.status.manualColor)
+            .font(.system(size: 16, weight: .medium))
+            .frame(width: 20, height: 22)
     }
 }
 
@@ -353,8 +374,9 @@ private struct AppleTestGuide: View {
                     AppleWebLink("Official reference codes", ManualCatalog.appleCodeURL)
                 }
             }
-            .frame(maxWidth: 840, alignment: .leading)
-            .padding(26)
+            .frame(maxWidth: 830, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 28)
             .frame(maxWidth: .infinity)
         }
     }
@@ -382,7 +404,7 @@ private struct AppleTestGuide: View {
             Text("\(number)")
                 .font(.callout.weight(.semibold))
                 .frame(width: 25, height: 25)
-                .background(Color.accentColor.opacity(0.12), in: Circle())
+                .background(Color.inspection.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
                 Text(text)

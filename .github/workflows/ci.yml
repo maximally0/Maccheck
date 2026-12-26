@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Swift tests and independent ZIP check
@@ -25,16 +25,25 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/screens"
           MACCHECK_CAPTURE_DIRECTORY="$RUNNER_TEMP/screens" MACCHECK_CAPTURE_ICON="$PWD/Resources/AppIcon.png" "$(swift build --show-bin-path)/MacCheck"
-        timeout-minutes: 2
+        timeout-minutes: 4
       - name: Upload native screenshots
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maccheck-screens
           path: ${{ runner.temp }}/screens/*.png
           if-no-files-found: error
-      - name: Verify both release architectures
-        run: |
-          for arch in x86_64 arm64; do
-            swift build -c release --product MacCheck --arch "$arch"
-            xcrun lipo -verify_arch "$arch" "$(swift build -c release --arch "$arch" --show-bin-path)/MacCheck"
-          done
+      - name: Verify CLI against synthetic fixtures and this macOS runner
+        run: scripts/check-cli.sh
+      - name: Package and verify both disk images and the universal ZIP
+        run: scripts/package.sh
+      - name: Upload tested packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maccheck-distribution
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.sh
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7

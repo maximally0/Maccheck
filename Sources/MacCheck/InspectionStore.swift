@@ -126,6 +126,18 @@ final class InspectionStore: ObservableObject {
         confirm.addButton(withTitle: "Cancel")
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
 
+        startConfirmed(next)
+    }
+
+    #if DEBUG
+    func startRunnerCheck() {
+        guard ProcessInfo.processInfo.environment["CI"] == "true", !isRunning else { return }
+        choose(.quick)
+        startConfirmed(plan)
+    }
+    #endif
+
+    private func startConfirmed(_ next: ScanPlan) {
         requestID = UUID()
         session.mode = mode
         session.selected = next.checks
@@ -171,19 +183,21 @@ final class InspectionStore: ObservableObject {
         }
         let token = cancellation
         let id = requestID
-        let context = RunContext(mode: session.mode, isCancelled: { token.requested }, progress: { [weak self] progress, label in
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.requestID == id, self.active == check, !self.cancelling else { return }
-                self.fraction = max(self.fraction, min(1, max(0, progress)))
-                self.activity = label
-            }
-        }, sample: { [weak self] label, value, unit in
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.requestID == id, self.active == check, !self.cancelling else { return }
-                self.live.add(label, value: value, unit: unit)
-            }
-        }, prior: session.measurements)
+        let currentMode = session.mode
+        let prior = session.measurements
         worker.async { [weak self] in
+            let context = RunContext(mode: currentMode, isCancelled: { token.requested }, progress: { [weak self] progress, label in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.requestID == id, self.active == check, !self.cancelling else { return }
+                    self.fraction = max(self.fraction, min(1, max(0, progress)))
+                    self.activity = label
+                }
+            }, sample: { [weak self] label, value, unit in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.requestID == id, self.active == check, !self.cancelling else { return }
+                    self.live.add(label, value: value, unit: unit)
+                }
+            }, prior: prior)
             let rows = autoreleasepool { ScanPlan.run(check, context: context) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.requestID == id, self.active == check else { return }

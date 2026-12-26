@@ -34,6 +34,26 @@ final class BenchSafetyTests: XCTestCase {
         XCTAssertNoThrow(try BenchSnapshot(onAC: true, percent: 19).checkSafety())
     }
 
+    func testExposedSensorPeaksAreBoundedAndHighTemperatureStopsLoad() {
+        let sample = BenchSensorSample([
+            Finding("thermal.sensor.cpu", .thermal, "CPU", "Fixture", samples: [75, 80, 131]),
+            Finding("thermal.sensor.gpu", .thermal, "GPU", "Fixture", samples: [70, 105]),
+            Finding("thermal.fans", .thermal, "Fans", "Fixture", samples: [-1, 1_200, 2_400, 50_000]),
+            Finding("unrelated", .thermal, "Other", "Fixture", samples: [128])
+        ])
+        XCTAssertEqual(sample.cpuC, 80)
+        XCTAssertEqual(sample.gpuC, 105)
+        XCTAssertEqual(sample.fanRPM, 2_400)
+        var state = BenchFixture.normal
+        state.sensors = sample
+        let session = BenchSession(.cpu, context: RunContext(), capture: { state })
+        let results = session.run(preflightSeconds: 0) { XCTFail("Should stop before work") }
+        XCTAssertTrue(results.contains { $0.critical })
+        XCTAssertEqual(results.first { $0.id == "thermal.cpu.peak.fans" }?.samples, [2_400])
+        XCTAssertEqual(results.first { $0.id == "thermal.cpu.peak.gpu" }?.samples, [105])
+        XCTAssertFalse(BenchSensorSample([]).hasValues)
+    }
+
     func testSafetyBoundaryDuringWorkRetainsCompletedMeasurements() {
         var state = BenchFixture.normal
         let session = BenchSession(.gpu, context: RunContext(), capture: { state })
@@ -128,6 +148,16 @@ final class BenchSafetyTests: XCTestCase {
         let results = session.run { try BenchDischarge.run(session, duration: 0.1) }
         XCTAssertEqual(results.first { $0.id == "battery.discharge" }?.samples, [75, 75])
         XCTAssertEqual(results.first { $0.id == "battery.endurance" }?.status, .inconclusive)
+    }
+
+    func testDischargeDoesNotExtrapolateAfterDisplaySleep() {
+        var battery = BenchFixture.battery
+        battery.displayAwake = false
+        let session = BenchSession(.discharge, context: RunContext(), capture: { battery })
+        let results = session.run { try BenchDischarge.run(session, duration: 0.05) }
+        let row = results.first { $0.id == "battery.endurance" }
+        XCTAssertEqual(row?.status, .inconclusive)
+        XCTAssertTrue(row?.detail.contains("display") == true)
     }
 
     func testDischargeStopsWhenExternalPowerReturns() {

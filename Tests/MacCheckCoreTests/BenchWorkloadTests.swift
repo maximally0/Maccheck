@@ -125,8 +125,8 @@ final class BenchWorkloadTests: XCTestCase {
             for metric in ["sequentialRead", "sequentialWrite", "randomRead", "randomWrite"] {
                 XCTAssertEqual(findings.first { $0.id == "storage.\(metric)" }?.samples.count, plan.passes)
             }
-            XCTAssertTrue(findings.contains { $0.id == "storage.write.latency" })
-            XCTAssertTrue(findings.contains { $0.id == "storage.read.latency" })
+            XCTAssertEqual(findings.first { $0.id == "storage.write.latency" }?.samples.count, plan.passes)
+            XCTAssertEqual(findings.first { $0.id == "storage.read.latency" }?.samples.count, plan.passes)
         }
     }
 
@@ -155,6 +155,7 @@ final class BenchWorkloadTests: XCTestCase {
         if let percentage = snapshot.percent { XCTAssertTrue((0...100).contains(percentage)) }
         _ = BenchSystem.cpuTicks()
         _ = BenchSystem.clockMHz()
+        _ = BenchSystem.displayAwake()
     }
 
     /// A real Metal invocation where available. Hosted macOS runners may have no GPU.

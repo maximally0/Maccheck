@@ -102,6 +102,7 @@ enum BenchStorage {
         var seqRead = [Double](), seqWrite = [Double]()
         var randRead = [Double](), randWrite = [Double]()
         var writeLatency = [Double](), readLatency = [Double]()
+        var writeP95 = [Double](), readP95 = [Double]()
         var written = 0
 
         func progress(_ pass: Int, _ phase: Int, _ index: Int, _ count: Int, _ label: String) throws {
@@ -191,11 +192,15 @@ enum BenchStorage {
                     duration += elapsed
                     if writing { writeLatency.append(elapsed * 1_000) } else { readLatency.append(elapsed * 1_000) }
                 }
+                let current = (writing ? writeLatency : readLatency).suffix(pages.count).sorted()
+                let p95 = current[Int(ceil(Double(current.count) * 0.95)) - 1]
                 if writing {
                     duration += try flush()
                     randWrite.append(try rate(pages.count * page, duration, title))
+                    writeP95.append(p95)
                 } else {
                     randRead.append(try rate(pages.count * page, duration, title))
+                    readP95.append(p95)
                 }
             }
         }
@@ -205,14 +210,14 @@ enum BenchStorage {
         try session.metric("storage.sequentialWrite", "Sequential write", "MiB/s", seqWrite, method: seq + " Includes fsync.")
         try session.metric("storage.randomRead", "Random read", "MiB/s", randRead, method: random)
         try session.metric("storage.randomWrite", "Random write", "MiB/s", randWrite, method: random + " Includes fsync.")
-        for (action, latencies) in [("read", readLatency), ("write", writeLatency)] {
+        for (action, latencies, trend) in [("read", readLatency, readP95), ("write", writeLatency, writeP95)] {
             let sorted = latencies.sorted()
             let median = (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
             let p95 = sorted[Int(ceil(0.95 * Double(sorted.count))) - 1]
             let value = "p50 \(BenchFormat.number(median, 3)) ms · p95 \(BenchFormat.number(p95, 3)) ms"
             session.findings.append(Finding("storage.\(action).latency", .storage, "Random \(action) latency", value,
-                                            detail: "\(sorted.count) individual 4 KiB operations, excluding the final flush.",
-                                            source: session.source))
+                                            detail: "\(sorted.count) individual 4 KiB operations excluding the final flush. Samples give each pass’s p95 in milliseconds.",
+                                            source: session.source, samples: trend))
         }
         session.findings.append(Finding("storage.validation", .storage, "Readback verification",
                                         "\(BenchFormat.number(Double(written) / Double(block), 2)) MiB written and verified",

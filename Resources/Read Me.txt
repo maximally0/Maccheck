@@ -1,0 +1,18 @@
+MacCheck • Used MacBook inspection
+https://github.com/maximally0/Maccheck
+
+1. Check that the seller agrees. Stop if the Mac is wet, swollen or unusually hot.
+2. Double-click MacCheck. You can run it directly or drag it to Applications with permission.
+3. Choose Quick Scan or Standard Inspection. Click Start scan. Stay with the Mac.
+4. Enter Seller details. Open Hands-on tests and Ownership. Record only what you verified.
+5. Choose Review & export → Export ZIP. Save a redacted copy to your own drive before any reset.
+6. Ask the seller to back up and erase the Mac. Watch setup online to the desktop. Do not pay if it asks for a previous owner, Remote Management or deferred enrollment.
+7. On your own device, open report.html. After reviewing it, give a web-enabled AI report.json and ai-analysis-prompt.md.
+
+A scan cannot prove ownership or rule out future enrollment. Get an invoice and written return terms.
+
+If a release is not Apple-notarized, macOS may prevent it from opening. Verify the download and its SHA-256 against the official release first. With the seller’s permission, use System Settings → Privacy & Security → Open Anyway only for this verified app. Stop if macOS reports malware, a damaged app or a policy restriction. Leave the Mac’s security settings enabled.
+
+Full instructions and limitations
+https://github.com/maximally0/Maccheck#readme
+https://support.apple.com/en-us/102445

@@ -39,6 +39,14 @@ struct BenchSeries {
         return (sorted[upper - 1] + sorted[upper]) / 2
     }
 
+    var hasSustainedDecline: Bool { values.count >= 6 && (change ?? 0) <= -20 }
+
+    func unexplainedDecline(initial: BenchSnapshot, backgroundCPU: Double?, cooling: String?, changed: Bool) -> Bool {
+        guard hasSustainedDecline, !changed, let backgroundCPU, (0...20).contains(backgroundCPU) else { return false }
+        return initial.onAC == true && initial.lowPower == false && initial.thermal == .nominal &&
+            !initial.limits.restricted && cooling == "Active"
+    }
+
     var summary: String {
         if values.count == 1 { return "One sample. No consistency comparison available." }
         var text = "Median of \(values.count) samples. Relative SD \(BenchFormat.number(variability))%."

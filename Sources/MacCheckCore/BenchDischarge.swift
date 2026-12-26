@@ -115,7 +115,7 @@ enum BenchDischarge {
                                             detail: "Current × voltage at \(watts.count) valid discharging samples. Not a wall power reading.",
                                             source: "Battery controller", confidence: .medium, samples: watts))
         }
-        if completed, let range = BenchEndurance(samples: samples, stable: !session.conditionsChanged) {
+        if completed, !session.displaySlept, let range = BenchEndurance(samples: samples, stable: !session.conditionsChanged) {
             let value = "\(BenchFormat.number(range.lowHours))–\(BenchFormat.number(range.highHours)) h"
             session.findings.append(Finding("battery.endurance", .battery, "100% to 20% under this load", value,
                                             detail: "Linear extrapolation with ±1 point of rounding uncertainty only. Real use can fall outside this range.",
@@ -123,7 +123,9 @@ enum BenchDischarge {
         } else {
             session.findings.append(Finding("battery.endurance", .battery, "Endurance estimate", "Insufficient data",
                                             status: .inconclusive,
-                                            detail: "Requires ten uninterrupted minutes, stable conditions and a consistent 3–15 point drop. Small charge changes are too imprecise.",
+                                            detail: session.displaySlept ?
+                                                "The main display slept or became inactive, changing the load. Keep the display on for a controlled result." :
+                                                "Requires ten uninterrupted minutes, stable conditions and a consistent 3–15 point drop. Small charge changes are too imprecise.",
                                             source: session.source, confidence: .low))
         }
     }

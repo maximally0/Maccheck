@@ -7,7 +7,7 @@ MacCheck measures this Mac running a small set of repeatable jobs. It checks the
 1. Ask the seller for permission. Skip workloads on a swollen, wet, unusually hot or unstable computer. Run the quick checks first.
 2. Put the Mac on a hard surface with clear vents. Use a suitable power adapter for the performance runs. Ask the seller to pause unrelated work.
 3. Let the Mac cool and note Low Power Mode. Keep screen brightness fixed and avoid starting other programs. Check the surroundings for anything that could block airflow.
-4. Leave the battery test until last. Unplug USB-C power, charging displays, docks and MagSafe only with permission. Keep the screen awake and the lid open. Reconnect power afterwards.
+4. Leave the battery test until last. Unplug USB-C power, charging displays, docks and MagSafe only with permission. Keep the screen awake by moving the pointer occasionally, leave the lid open and reconnect power afterwards.
 
 ### Test budgets
 
@@ -23,7 +23,7 @@ Quick Scan has no default workload. Selecting an individual workload outside For
 
 ### What stops a test
 
-- MacCheck checks for cancellation between batches and samples system state about once a second. A temporary dispatch source also records brief memory pressure warnings between polls. Serious or critical macOS thermal pressure, elevated memory pressure, a reported battery temperature of at least 45 °C or an unplugged charge at or below 20% ends the workload. These conservative screening limits are project choices.
+- MacCheck checks for cancellation between batches and samples system state about once a second. A temporary dispatch source also records brief memory pressure warnings between polls. Serious or critical macOS thermal pressure, elevated memory pressure, a reported battery temperature of at least 45 °C, an exposed legacy CPU or GPU sensor at 105 °C or higher, or an unplugged charge at or below 20% ends the workload. These conservative screening limits are project choices.
 - A mismatch in verified data, a Metal execution failure, a five-second timeout waiting for a GPU command, an I/O fault or a test exceeding its time budget stops further load. An already issued device operation can finish after cancellation. The elapsed-time limit is cooperative, so a stalled operating system call can delay a stop.
 - A critical hardware result from an earlier check blocks load. A lock or enrollment flag still blocks an unconditional purchase recommendation even when the seller authorizes hardware tests.
 - An interruption leaves completed results in the inspection. Review missing or incomplete tests separately. A high temperature, low charge, full disk or cancelled run alone does not prove a defect.
@@ -36,7 +36,7 @@ A deterministic 32-bit integer chain runs in blocks of 262,144 iterations. Each 
 
 The unit is millions of loop iterations per second. Approximately one-second windows use monotonic uptime. Short batches allow safety checks and cancellation between windows. The CPU load graph data in the report uses system-wide user, system, nice and idle tick deltas. It includes other programs. A brief pre-test sample helps flag busy conditions.
 
-Where available, the report lists the declared CPU clock and the lowest power-management speed and scheduling limits observed during the CPU and GPU runs. Less than 100% indicates a policy limit. Heat, charging or power settings can explain it. macOS does not consistently expose live per-core frequencies or die temperatures via public APIs.
+Where available, the report lists the declared CPU clock and the lowest power-management speed and scheduling limits observed during the CPU and GPU runs. Less than 100% indicates a policy limit. Heat, charging or power settings can explain it. macOS does not consistently expose live per-core frequencies or die temperatures via public APIs. When the initial scan finds mapped CPU, GPU or fan sensors, MacCheck checks them again about every five seconds during workloads. The reported peak uses the highest exposed sensor at each observation. Legacy sensor names and units are model-dependent, so these values have low confidence.
 
 ### Metal compute and rendering
 
@@ -58,13 +58,13 @@ MacCheck checks for an internal, local temporary volume and at least 2 GiB of fr
 
 Each pass writes and reads 64 MiB sequentially in 1 MiB requests. It then writes and checks 1,024 distinct pseudorandom 4 KiB pages. Each page has a position and pass tag. Every read is compared with its expected bytes. The file descriptor requests `F_NOCACHE`. If the OS declines the request, the test is skipped.
 
-Rates use the duration of the I/O calls, excluding data generation and verification. Write rates include one `fsync` per write phase. The p50 and p95 latencies measure individual random requests without that final flush. Queue depth is one. The short bounded run measures the filesystem path and may be affected by lower-level caches, encryption, APFS and free space. It cannot establish raw NAND speed, sustained performance after exhausting a large SSD cache or whole-disk integrity.
+Rates use the duration of the I/O calls, excluding data generation and verification. Write rates include one `fsync` per write phase. The p50 and p95 latencies measure individual random requests without that final flush. The latency series gives the p95 for each pass. Queue depth is one. The short bounded run measures the filesystem path and may be affected by lower-level caches, encryption, APFS and free space. It cannot establish raw NAND speed, sustained performance after exhausting a large SSD cache or whole-disk integrity.
 
 ### Battery
 
 Start above 30% with external power disconnected. The test targets 50 ms of verified work on one thread per 250 ms. It records charge about every five seconds and calculates mean power from valid negative-current and positive-voltage samples. The screen, radios and other apps contribute to the draw.
 
-A projection requires at least 110 observations across 600–630 seconds, no gap over 12 seconds, stable monitored conditions, an orderly decrease of 3–15 percentage points, a midpoint within one point of a linear trace, and no single step larger than two points. Sleep, charging, a power-source change or an implausible jump interrupts the test or suppresses the estimate. A small change on an efficient Mac often produces **Insufficient data**.
+A projection requires at least 110 observations across 600–630 seconds, no gap over 12 seconds, stable monitored conditions, an orderly decrease of 3–15 percentage points, a midpoint within one point of a linear trace, and no single step larger than two points. Sleep, charging, a power-source change or an implausible jump interrupts the test or suppresses the estimate. MacCheck checks [display sleep](https://developer.apple.com/documentation/coregraphics/cgdisplayisasleep(_:)) without capturing screen contents or modifying lock settings. A small change on an efficient Mac often produces **Insufficient data**.
 
 For a drop of D points over H hours, the reported 100% to 20% range runs from 80H/(D+1) to 80H/(D−1). This quantization range accounts only for rounded gauge readings. Real workloads, background activity, battery calibration and non-linear discharge can put actual runtime outside it.
 

@@ -9,7 +9,17 @@ public enum BenchmarkEngine {
         guard check.isWorkload else { return [] }
         #if os(macOS)
         let monitor = BenchPressureMonitor()
-        let session = BenchSession(check, context: context, capture: monitor.capture)
+        let hasSensors = BenchSensorSample(context.prior).hasValues
+        var nextSensorTime = 0.0
+        let session = BenchSession(check, context: context, capture: {
+            var snapshot = monitor.capture()
+            if check == .discharge { snapshot.displayAwake = BenchSystem.displayAwake() }
+            if hasSensors && BenchClock.seconds >= nextSensorTime {
+                nextSensorTime = BenchClock.seconds + 5
+                snapshot.sensors = BenchSensorSample.read(context, pressure: snapshot.thermal)
+            }
+            return snapshot
+        })
         return session.run {
             switch check {
             case .cpu: try BenchCPU.run(session)
@@ -74,12 +84,14 @@ final class BenchSession {
     private(set) var latest = BenchSnapshot()
     private(set) var peakThermal = BenchThermal.unavailable
     private(set) var conditionsChanged = false
+    private(set) var displaySlept = false
     private(set) var backgroundCPU: Double?
     private var nextCapture = 0.0
     private var nextProgress = 0.0
     private var previousTicks: BenchCPUTicks?
     private var cpuLoads = [Double]()
     private var cpuLimits = [BenchCPULimits]()
+    private var sensors = [BenchSensorSample]()
     private var batteryTemperatures = [Double]()
     private var deadline = Double.infinity
     private var started = false
@@ -134,6 +146,7 @@ final class BenchSession {
             started = true
         }
         if latest.thermal.rawValue > peakThermal.rawValue { peakThermal = latest.thermal }
+        if latest.displayAwake == false { displaySlept = true }
         if latest.thermal != initial.thermal || latest.onAC != initial.onAC ||
             latest.lowPower != initial.lowPower || latest.pressure != initial.pressure ||
             latest.limits != initial.limits {
@@ -141,6 +154,7 @@ final class BenchSession {
         }
         if let temp = latest.batteryC, temp.isFinite { batteryTemperatures.append(temp) }
         cpuLimits.append(latest.limits)
+        if let sample = latest.sensors, sample.hasValues { sensors.append(sample) }
         try latest.checkSafety()
         if check != .discharge {
             let ticks = BenchSystem.cpuTicks()
@@ -169,16 +183,14 @@ final class BenchSession {
         guard let data = BenchSeries(values) else { throw BenchStop.inconclusive("Invalid or missing throughput samples.") }
         let config = BenchConfiguration(context: context, initial: initial, backgroundCPU: backgroundCPU,
                                         selectedGPU: selectedGPU, workingSetBytes: workingSetBytes)
-        let cooled = config?.cooling == "Active"
-        let stable = !conditionsChanged && !initial.limits.restricted && initial.thermal == .nominal && initial.lowPower == false &&
-            initial.onAC == true && (backgroundCPU ?? 100) <= 20
-        let decline = (data.change ?? 0) <= -20 && data.values.count >= 6
+        let investigate = data.unexplainedDecline(initial: initial, backgroundCPU: backgroundCPU,
+                                                  cooling: config?.cooling, changed: conditionsChanged)
         var detail = method + " " + data.summary
-        if decline {
+        if data.hasSustainedDecline {
             detail += " A sustained drop may reflect cooling, power management or other apps. Retest after cooling on AC."
         }
         findings.append(Finding(id, check.area, title, "\(BenchFormat.number(data.median, 2)) \(unit)",
-                                status: decline && stable && cooled ? .warning : .info, detail: detail,
+                                status: investigate ? .warning : .info, detail: detail,
                                 source: source, samples: values))
         #if DEBUG
         let optimized = false
@@ -232,6 +244,16 @@ final class BenchSession {
                                 status: peakThermal.rawValue >= BenchThermal.serious.rawValue ? .warning :
                                     (peakThermal == .unavailable ? .unsupported : (completed ? .passed : .inconclusive)),
                                 detail: thermalDetail, source: "ProcessInfo.thermalState"))
+        let readings = [("cpu", "CPU temperature", "°C", sensors.compactMap(\.cpuC)),
+                        ("gpu", "GPU temperature", "°C", sensors.compactMap(\.gpuC)),
+                        ("fans", "Fan speed", "rpm", sensors.compactMap(\.fanRPM))]
+        for (key, title, unit, values) in readings {
+            guard let peak = values.max() else { continue }
+            let value = "\(BenchFormat.number(peak, key == "fans" ? 0 : 1)) \(unit) peak"
+            findings.append(Finding("thermal.\(prefix).peak.\(key)", .thermal, "\(title) during \(check.title)", value,
+                                    detail: "Highest exposed reading in each sample, roughly every five seconds. Sensor placement varies by model.",
+                                    source: "I/O Registry · IOHWSensor", confidence: .low, samples: values))
+        }
         if let maxC = batteryTemperatures.max() {
             findings.append(Finding("thermal.\(prefix).battery", .thermal, "Battery peak during \(check.title)",
                                     "\(BenchFormat.number(maxC)) °C", source: "Battery controller",

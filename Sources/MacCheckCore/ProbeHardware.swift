@@ -188,6 +188,9 @@ struct HardwareProbe {
                 result.append(Finding("hardware.\(id)", .hardware, title, version, source: source))
             }
         }
+        if let spec = FactorySpec.lookup(modelID) {
+            result += spec.comparison(chip: chip, cpu: coreCounts["cpu"], gpu: cores, bytes: physicalBytes)
+        }
         let components = ComponentProbe(report: report, physicalBytes: physicalBytes)
         result += components.memory()
         result += components.display()

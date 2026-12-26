@@ -84,7 +84,7 @@ struct SecurityProbe {
                     source: "Guided ownership check", confidence: .low),
             Finding("security.repairs", .security, "Parts & Service history", "Check About with the seller", status: .untested,
                     detail: "On Apple silicon with macOS 26 or later, open System Settings → General → About → Parts & Service if shown. Look for unfinished calibration or locked parts. Absence cannot establish original components.",
-                    source: "Apple Support · 123128", confidence: .low)
+                    source: "Apple Support · 123123 and 123128", confidence: .low)
         ]
 
         let boot: String?

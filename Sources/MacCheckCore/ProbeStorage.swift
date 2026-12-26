@@ -115,15 +115,19 @@ struct StorageProbe {
 
     let info: ProbeMap
     var smart: NVMeProbe?
+    var modelID: String?
 
     func findings() -> [Finding] {
         let source = "diskutil · internal physical disk"
         var result: [Finding] = []
-        if let size = ProbeValue.int(info["TotalSize"] ?? info["Size"] ?? info["DiskSize"], in: 1_000_000_000...100_000_000_000_000) {
+        if let size = ProbeValue.int(info["TotalSize"] ?? info["Size"] ?? info["DiskSize"] ?? info["IOKitSize"], in: 1_000_000_000...100_000_000_000_000) {
             let gb = Double(size) / 1_000_000_000
             result.append(Finding("storage.capacity", .storage, "Internal disk capacity", "\(ProbeValue.decimal(gb)) GB",
                                   detail: "\(size) bytes before partitioning. Manufacturer labels and usable capacity may differ.",
                                   source: source, confidence: .high))
+            if let modelID, let spec = FactorySpec.lookup(modelID) {
+                result.append(spec.storageCheck(bytes: size))
+            }
         } else {
             result.append(Finding("storage.capacity", .storage, "Internal disk capacity", "Not determined", status: .inconclusive, source: source))
         }
@@ -175,6 +179,7 @@ extension LocalProbe {
                             source: "diskutil list + info", confidence: .low)]
         }
         var probe = StorageProbe(info: info)
+        probe.modelID = context.prior.first { $0.id == "hardware.identifier" }?.value ?? Self.sysText("hw.model")
         context.progress(0.8, "Reading drive health information")
         if !context.isCancelled(), ProbeValue.bool(info["SolidState"]) == true,
            !["failed", "failing"].contains(ProbeValue.text(info["SMARTStatus"])?.lowercased() ?? "") {
@@ -184,7 +189,16 @@ extension LocalProbe {
             }
             if ok { probe.smart = NVMeProbe(page) }
         }
-        return probe.findings()
+        var result = probe.findings()
+        // A filesystem-level free-space value, kept distinct from the raw disk size.
+        let root = URL(fileURLWithPath: "/", isDirectory: true)
+        if let free = try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity, free >= 0 {
+            result.append(Finding("storage.startupfree", .storage, "Startup volume free space",
+                                  "\(ProbeValue.decimal(Double(free) / 1_000_000_000)) GB",
+                                  detail: "Snapshot of the current startup filesystem. Space can be shared across APFS volumes or consumed by snapshots.",
+                                  source: "Foundation · volumeAvailableCapacity"))
+        }
+        return result
     }
 
     func filesystem() -> [Finding] {

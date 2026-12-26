@@ -147,7 +147,7 @@ struct ConnectivityProbe {
 
 #if os(macOS)
 extension LocalProbe {
-    private func legacySensors() -> [ProbeMap] {
+    func legacySensors() -> [ProbeMap] {
         var entries: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHWSensor"), &entries) == KERN_SUCCESS else { return [] }
         defer { IOObjectRelease(entries) }
@@ -175,6 +175,7 @@ extension LocalProbe {
         var probe = ThermalProbe(pressure: pressure)
         probe.sensors = legacySensors()
         probe.cooling = context.prior.first { $0.id == "hardware.cooling" }?.value
+            ?? Self.sysText("hw.model").flatMap(MacBookCatalog.cooling)
         probe.powerManagement = output("/usr/bin/pmset", ["-g", "therm"], seconds: 3)
         return probe.findings()
     }

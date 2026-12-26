@@ -169,4 +169,30 @@ final class PhysicalTests: XCTestCase {
             XCTAssertTrue((4_700...4_800).contains(maximum))
         }
     }
+
+    func testMicrophoneActivityUsesBoundedRMSAcrossNativeFormats() throws {
+        let samples: [(MicrophoneMeter.Encoding, [UInt8])] = [
+            (.signed16, [0, 0x40, 0, 0xC0]),
+            (.signed24, [0, 0, 0x40, 0, 0, 0xC0]),
+            (.signed32, [0, 0, 0, 0x40, 0, 0, 0, 0xC0]),
+            (.float32, [0, 0, 0, 0x3F, 0, 0, 0, 0xBF])
+        ]
+        let halfScale = try XCTUnwrap(MicrophoneMeter.level(decibels: 20 * log10(0.5)))
+        for (format, bytes) in samples {
+            let value = try XCTUnwrap(bytes.withUnsafeBytes { MicrophoneMeter.level($0, encoding: format) })
+            XCTAssertEqual(value, halfScale, accuracy: 0.000001)
+            let incomplete = Array(bytes.dropLast())
+            XCTAssertNil(incomplete.withUnsafeBytes { MicrophoneMeter.level($0, encoding: format) })
+            let zero = [UInt8](repeating: 0, count: format.width)
+            XCTAssertEqual(zero.withUnsafeBytes { MicrophoneMeter.level($0, encoding: format) }, 0)
+        }
+        XCTAssertEqual(MicrophoneMeter.level(decibels: -.infinity), 0)
+        XCTAssertEqual(MicrophoneMeter.level(decibels: -70), 0)
+        XCTAssertEqual(MicrophoneMeter.level(decibels: 12), 1)
+        XCTAssertNil(MicrophoneMeter.level(decibels: .nan))
+        let invalid: [Float] = [.nan, 0]
+        XCTAssertNil(invalid.withUnsafeBytes { MicrophoneMeter.level($0, encoding: .float32) })
+        let bounded = [Float](repeating: 0, count: 2_048) + [1]
+        XCTAssertEqual(bounded.withUnsafeBytes { MicrophoneMeter.level($0, encoding: .float32) }, 0)
+    }
 }

@@ -51,7 +51,7 @@ struct PhysicalKeyboardTool: View {
             .padding(7)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(session.active ? Color.accentColor : Color.secondary.opacity(0.15), lineWidth: 2))
+                .strokeBorder(session.active ? Color.inspection : Color.secondary.opacity(0.15), lineWidth: 2))
             .overlay(KeyReceiver(session: session).frame(maxWidth: .infinity, maxHeight: .infinity))
 
             if extras > 0 {
@@ -161,8 +161,12 @@ private final class KeyTarget: NSView {
 
     override func flagsChanged(with event: NSEvent) {
         guard canReceiveInput else { stop(); return }
+        // A flags change with no originating key can carry code zero, also the A key.
+        guard (54...63).contains(event.keyCode) else { return }
         session?.seen.insert(event.keyCode)
     }
+
+    override func cancelOperation(_ sender: Any?) { stop() }
 }
 
 #if DEBUG
@@ -239,10 +243,10 @@ private struct KeyRow: View {
                         .minimumScaleFactor(0.7)
                         .frame(width: width * key.units, height: 24)
                         .foregroundColor(pressed ? .primary : .secondary)
-                        .background(pressed ? Color.accentColor.opacity(held ? 0.55 : 0.22) : Color(nsColor: .controlBackgroundColor),
+                        .background(pressed ? Color.inspection.opacity(held ? 0.55 : 0.22) : Color(nsColor: .controlBackgroundColor),
                                     in: RoundedRectangle(cornerRadius: 4))
                         .overlay(RoundedRectangle(cornerRadius: 4)
-                            .stroke(pressed ? Color.accentColor : Color.primary.opacity(0.1), lineWidth: held ? 2 : 1))
+                            .stroke(pressed ? Color.inspection : Color.primary.opacity(0.1), lineWidth: held ? 2 : 1))
                         .accessibilityLabel("\(key.name) \(held ? "down" : pressed ? "registered" : "untested")")
                 }
             }
@@ -283,7 +287,7 @@ struct PhysicalTrackpadTool: View {
                     let seen = observed.contains(action)
                     Label(action.rawValue, systemImage: seen ? "checkmark.circle.fill" : "circle")
                         .font(.caption.weight(.medium))
-                        .foregroundColor(seen ? .accentColor : .secondary)
+                        .foregroundColor(seen ? .inspection : .secondary)
                         .accessibilityValue(seen ? "Registered" : "No event")
                 }
             }

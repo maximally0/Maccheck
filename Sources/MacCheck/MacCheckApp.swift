@@ -104,7 +104,7 @@ struct InspectorRoot: View {
     var body: some View {
         HStack(spacing: 0) {
             Sidebar(store: store).frame(width: 216)
-            Divider()
+            Rectangle().fill(.primary.opacity(0.12)).frame(width: 1)
             VStack(spacing: 0) {
                 if store.session.resumed {
                     NoticeStrip(text: Report.resumeWarning, icon: "doc.badge.clock", color: .orange)
@@ -187,10 +187,18 @@ struct NoticeStrip: View {
 private struct Sidebar: View {
     @ObservedObject var store: InspectionStore
     @State private var hover: Page?
+    private var appImage: NSImage {
+        #if DEBUG
+        if let icon = ProcessInfo.processInfo.environment["MACCHECK_CAPTURE_ICON"],
+           let image = NSImage(contentsOfFile: icon) { return image }
+        #endif
+        if let image = NSImage(named: "AppIcon") { return image }
+        return NSApp.applicationIconImage
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: appImage)
                     .resizable().interpolation(.high).frame(width: 43, height: 43)
                     .accessibilityHidden(true)
                 Text("MacCheck").font(.system(size: 20, weight: .semibold, design: .rounded))

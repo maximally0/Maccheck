@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import AVFoundation
+import AudioToolbox
+import CoreMedia
 import MacCheckCore
 
 struct PhysicalMediaTool: View {
@@ -130,7 +132,6 @@ private final class MediaTest: ObservableObject {
             layer.videoGravity = .resizeAspect
             preview = layer
         }
-        showMeter = kind == .microphone
         message = "Starting \(kind.name.lowercased())…"
         scheduleStop(after: 20)
         pipeline.start { [weak self] update in
@@ -138,8 +139,13 @@ private final class MediaTest: ObservableObject {
                 guard let self, self.requestID == id else { return }
                 switch update {
                 case .started:
-                    self.message = kind == .camera ? "Live preview. Check the image and motion." : "Speak briefly. Watch the input level change."
-                case let .level(value): self.level = value
+                    self.message = kind == .camera ? "Live preview. Check the image and motion." : "Waiting for a microphone signal. Mark inconclusive if metering stays unavailable."
+                case let .level(value):
+                    if !self.showMeter {
+                        self.showMeter = true
+                        self.message = "Speak briefly. Watch the input level change."
+                    }
+                    self.level = value
                 case .unavailable:
                     self.stop()
                     self.message = "\(kind.name) could not start. Check for missing hardware, restrictions or another app using it."
@@ -185,6 +191,7 @@ private final class TestCapture: NSObject, AVCaptureAudioDataOutputSampleBufferD
     let session = AVCaptureSession()
     private let kind: MediaKind
     private let queue = DispatchQueue(label: "MacCheck.localMediaTest", qos: .userInitiated)
+    private let cancelled = Cancellation()
     private var update: ((Update) -> Void)?
     private var lastReading: TimeInterval = 0
     private var output: AVCaptureAudioDataOutput?
@@ -193,6 +200,7 @@ private final class TestCapture: NSObject, AVCaptureAudioDataOutputSampleBufferD
 
     func start(_ report: @escaping (Update) -> Void) {
         queue.async { [self] in
+            guard !cancelled.requested else { return }
             update = report
             let source: AVCaptureDevice?
             if kind == .camera {
@@ -221,12 +229,14 @@ private final class TestCapture: NSObject, AVCaptureAudioDataOutputSampleBufferD
                 session.sessionPreset = .medium
             }
             session.commitConfiguration()
+            guard !cancelled.requested else { return }
             session.startRunning()
             report(session.isRunning ? .started : .unavailable)
         }
     }
 
     func stop() {
+        cancelled.cancel()
         queue.async { [self] in
             update = nil
             output?.setSampleBufferDelegate(nil, queue: nil)
@@ -239,10 +249,49 @@ private final class TestCapture: NSObject, AVCaptureAudioDataOutputSampleBufferD
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastReading >= 0.07 else { return }
+        guard now - lastReading >= 0.07, !cancelled.requested else { return }
         lastReading = now
-        guard let decibels = connection.audioChannels.map(\.averagePowerLevel).max(), decibels.isFinite else { return }
-        update?(.level(min(1, max(0, (Double(decibels) + 65) / 65))))
+        // Native PCM is usual on a Mac. Some capture routes only expose channel metadata.
+        if let level = Self.pcmActivity(sampleBuffer) {
+            update?(.level(level))
+        } else if let decibels = connection.audioChannels.map(\.averagePowerLevel).max(),
+                  let level = MicrophoneMeter.level(decibels: Double(decibels)) {
+            update?(.level(level))
+        }
+    }
+
+    private static func pcmActivity(_ sample: CMSampleBuffer) -> Double? {
+        guard let format = sample.formatDescription,
+              let description = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+              description.mFormatID == kAudioFormatLinearPCM,
+              description.mFormatFlags & kAudioFormatFlagIsBigEndian == 0 else { return nil }
+        let encoding: MicrophoneMeter.Encoding
+        if description.mFormatFlags & kAudioFormatFlagIsFloat != 0, description.mBitsPerChannel == 32 {
+            encoding = .float32
+        } else if description.mFormatFlags & kAudioFormatFlagIsSignedInteger != 0 {
+            switch description.mBitsPerChannel {
+            case 16: encoding = .signed16
+            case 24: encoding = .signed24
+            case 32: encoding = .signed32
+            default: return nil
+            }
+        } else {
+            return nil
+        }
+        let planar = description.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
+        let channels = planar ? 1 : Int(description.mChannelsPerFrame)
+        guard channels > 0, Int(description.mBytesPerFrame) == channels * encoding.width else { return nil }
+        return try? sample.withAudioBufferList { buffers, _ -> Double? in
+            var peak: Double?
+            for buffer in buffers.prefix(8) {
+                guard let data = buffer.mData else { continue }
+                let bytes = UnsafeRawBufferPointer(start: data, count: Int(buffer.mDataByteSize))
+                if let value = MicrophoneMeter.level(bytes, encoding: encoding) {
+                    peak = max(peak ?? 0, value)
+                }
+            }
+            return peak
+        }
     }
 }
 

@@ -508,3 +508,98 @@ final class ProbeComponentTests: XCTestCase {
         XCTAssertTrue(ScanPlan.shouldStop(after: ThermalProbe(pressure: "Critical").findings()))
     }
 }
+
+final class ProbeFactoryTests: XCTestCase {
+    func testPublishedPairsAreMatchedTogether() throws {
+        let sheet = try XCTUnwrap(FactorySpec.lookup("Mac15,6"))
+        XCTAssertEqual(sheet.source, "https://support.apple.com/en-us/117736")
+        func status(_ chip: String, _ cpu: Int, _ gpu: Int, _ memory: UInt64) -> Status? {
+            sheet.comparison(chip: chip, cpu: cpu, gpu: gpu, bytes: memory << 30)["hardware.factory"]?.status
+        }
+        XCTAssertEqual(status("Apple M3 Pro", 11, 14, 18), .info)
+        XCTAssertEqual(status("Apple M3 Max", 14, 30, 96), .info)
+        XCTAssertEqual(status("Apple M3 Max", 16, 40, 128), .info)
+        XCTAssertEqual(status("Apple M3 Max", 14, 40, 96), .warning)
+        XCTAssertEqual(status("Apple M3 Max", 14, 30, 128), .warning)
+        XCTAssertEqual(status("Apple M3", 11, 14, 18), .warning)
+    }
+
+    func testPartialObservationsCannotBecomeCompleteMatches() throws {
+        let sheet = try XCTUnwrap(FactorySpec.lookup("MacBookAir10,1"))
+        let partial = sheet.comparison(chip: "Apple M1", cpu: 8, gpu: nil, bytes: 8 << 30)
+        XCTAssertEqual(partial["hardware.factory"]?.status, .inconclusive)
+        XCTAssertNil(partial["hardware.gpu"])
+        XCTAssertNil(FactorySpec.lookup("UnknownModel99,1"))
+        XCTAssertNil(FactorySpec.lookup("MacBookPro15,2"))
+    }
+
+    func testChassisStorageOptionsAreSeparateFromSellerComparison() throws {
+        let neo = try XCTUnwrap(FactorySpec.lookup("Mac17,5"))
+        XCTAssertEqual(neo.storageCheck(bytes: 500_277_790_720).status, .info)
+        XCTAssertEqual(neo.storageCheck(bytes: 1_000_000_000_000).status, .warning)
+        let air = try XCTUnwrap(FactorySpec.lookup("MacBookAir10,1"))
+        XCTAssertEqual(air.storageCheck(bytes: 121_000_000_000).status, .info)
+        let oled = try XCTUnwrap(FactorySpec.lookup("Mac17,10"))
+        XCTAssertEqual(oled.storageCheck(bytes: 16_000_000_000_000).status, .info)
+        XCTAssertEqual(oled.panel, "16.3-inch · 3472 × 2266")
+    }
+
+    func testCatalogRowsHaveConsistentIdentityAndTraceableSources() {
+        let ids = ["MacBookAir10,1", "MacBookPro17,1"] + (1...4).map { "MacBookPro18,\($0)" }
+            + (14...18).flatMap { major in (1...16).map { "Mac\(major),\($0)" } }
+        var sources = Set<Int>()
+        for id in ids {
+            guard let spec = FactorySpec.lookup(id) else { continue }
+            sources.insert(spec.article)
+            XCTAssertNotNil(MacBookCatalog.model(id))
+            XCTAssertFalse(spec.options.isEmpty)
+            XCTAssertFalse(spec.storageGB.isEmpty)
+            for option in spec.options {
+                XCTAssertTrue(option.chip.hasPrefix("Apple " + (MacBookCatalog.family(id) ?? "?")), id)
+                XCTAssertFalse(option.memory.isEmpty)
+                XCTAssertGreaterThan(option.cpu, 0)
+                XCTAssertGreaterThan(option.gpu, 0)
+            }
+        }
+        XCTAssertGreaterThanOrEqual(sources.count, 27)
+    }
+}
+
+#if os(macOS)
+final class ProbeHostSmokeTests: XCTestCase {
+    /// CI exercises genuine macOS utilities. A local developer explicitly opts in.
+    /// The checks assert result shape and privacy, never a particular disk or lock state.
+    func testReadOnlyQuickProbesOnMacOS() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["GITHUB_ACTIONS"] == "true" || environment["MACCHECK_LOCAL_SMOKE"] == "1" else {
+            throw XCTSkip("Use MACCHECK_LOCAL_SMOKE=1 with the owner's permission to run live Quick Scan probes.")
+        }
+        var observed = [Finding]()
+        let checks = ScanPlan(mode: .quick, selection: Mode.quick.checks).checks
+        for check in checks {
+            guard !check.isWorkload, check != .filesystem else {
+                XCTFail("Quick Scan must stay read-only")
+                return
+            }
+            let findings = ProbeEngine.run(check, context: RunContext(mode: .quick, prior: observed))
+            XCTAssertFalse(findings.isEmpty, check.title)
+            XCTAssertTrue(findings.allSatisfy { !$0.id.isEmpty && !$0.title.isEmpty && !$0.value.isEmpty })
+            observed += findings
+        }
+        XCTAssertEqual(Set(observed.map(\.id)).count, observed.count)
+        for key in ["hardware.os", "hardware.memory", "thermal.pressure", "battery.lowpower"] {
+            XCTAssertNotNil(observed[key], key)
+        }
+        for key in ["security.mdm", "security.ade", "security.activation"] {
+            XCTAssertNotNil(observed[key], key)
+            XCTAssertNotEqual(observed[key]?.status, .passed)
+        }
+        var inspection = Inspection()
+        inspection.measurements = observed
+        let shareable = inspection.findings()
+        for privateField in observed.filter(\.sensitive) {
+            XCTAssertFalse(shareable.contains { $0.value == privateField.value }, "Private identifier in public measurements")
+        }
+    }
+}
+#endif

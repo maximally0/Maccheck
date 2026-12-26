@@ -89,6 +89,30 @@ final class BenchReferenceTests: XCTestCase {
         XCTAssertEqual(decoded.configuration.benchmarkVersion, BenchmarkEngine.version)
     }
 
+    func testTrendPolicyDoesNotBlameExpectedPowerSavingOrFanlessCooling() throws {
+        let decline = try XCTUnwrap(BenchSeries([100, 100, 90, 90, 77, 79]))
+        func warning(_ snapshot: BenchSnapshot, activity: Double? = 10, cooling: String = "Active",
+                     changed: Bool = false) -> Bool {
+            decline.unexplainedDecline(initial: snapshot, backgroundCPU: activity, cooling: cooling, changed: changed)
+        }
+        XCTAssertTrue(warning(BenchFixture.normal))
+        XCTAssertFalse(warning(BenchFixture.battery))
+        XCTAssertFalse(warning(BenchFixture.normal, activity: 21))
+        XCTAssertFalse(warning(BenchFixture.normal, activity: nil))
+        XCTAssertFalse(warning(BenchFixture.normal, cooling: "Fanless"))
+        XCTAssertFalse(warning(BenchFixture.normal, changed: true))
+        var saving = BenchFixture.normal
+        saving.lowPower = true
+        XCTAssertFalse(warning(saving))
+        var limited = BenchFixture.normal
+        limited.limits = BenchCPULimits(["CPU_Speed_Limit": 70])
+        XCTAssertFalse(warning(limited))
+        var warm = BenchFixture.normal
+        warm.thermal = .fair
+        XCTAssertFalse(warning(warm))
+        XCTAssertFalse(try XCTUnwrap(BenchSeries([100, 90, 80])).hasSustainedDecline)
+    }
+
     func testMedianChangeAndNoise() throws {
         XCTAssertNil(BenchSeries([]))
         XCTAssertNil(BenchSeries([0]))

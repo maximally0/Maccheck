@@ -3,6 +3,7 @@ import CoreFoundation
 #if os(macOS)
 import Darwin
 import IOKit.pwr_mgt
+import CoreGraphics
 import Dispatch
 #endif
 
@@ -112,6 +113,33 @@ struct BenchCPULimits: Equatable {
     }
 }
 
+/// Only allowlisted values from the same parser used for the initial thermal scan.
+struct BenchSensorSample {
+    var cpuC: Double?
+    var gpuC: Double?
+    var fanRPM: Double?
+
+    init(_ readings: [Finding]) {
+        func peak(_ id: String, range: ClosedRange<Double>) -> Double? {
+            readings.first { $0.id == id && !$0.sensitive && $0.status != .unsupported }?
+                .samples.filter { range.contains($0) }.max()
+        }
+        cpuC = peak("thermal.sensor.cpu", range: 1...130)
+        gpuC = peak("thermal.sensor.gpu", range: 1...130)
+        fanRPM = peak("thermal.fans", range: 0...20_000)
+    }
+
+    var hasValues: Bool { cpuC != nil || gpuC != nil || fanRPM != nil }
+
+    #if os(macOS)
+    static func read(_ context: RunContext, pressure: BenchThermal) -> Self {
+        var probe = ThermalProbe(pressure: pressure.name)
+        probe.sensors = LocalProbe(context: context).legacySensors()
+        return Self(probe.findings())
+    }
+    #endif
+}
+
 struct BenchSnapshot {
     var thermal: BenchThermal = .unavailable
     var pressure: BenchPressure = .unavailable
@@ -123,6 +151,8 @@ struct BenchSnapshot {
     var currentMA: Double?
     var voltageMV: Double?
     var limits = BenchCPULimits()
+    var sensors: BenchSensorSample?
+    var displayAwake: Bool?
 
     var powerLabel: String { onAC.map { $0 ? "AC" : "Battery" } ?? "Unknown" }
     var lowPowerLabel: String { lowPower.map { $0 ? "On" : "Off" } ?? "Unknown" }
@@ -137,6 +167,9 @@ struct BenchSnapshot {
     func checkSafety() throws {
         if thermal == .serious || thermal == .critical {
             throw BenchStop.safety("Thermal pressure reached \(thermal.name.lowercased()). Let the Mac cool before retesting.")
+        }
+        if let sensors, (sensors.cpuC ?? 0) >= 105 || (sensors.gpuC ?? 0) >= 105 {
+            throw BenchStop.safety("An exposed CPU or GPU sensor reached the 105 °C inspection cutoff. Allow time to cool before retesting.")
         }
         if let batteryC, batteryC >= 45 {
             throw BenchStop.safety("The battery reached the 45 °C test limit. Stop using the Mac if it is hot or swollen.")
@@ -179,6 +212,16 @@ struct BenchMemoryStats {
 }
 
 enum BenchSystem {
+    static func displayAwake() -> Bool? {
+        #if os(macOS)
+        let display = CGMainDisplayID()
+        guard display != kCGNullDirectDisplay else { return nil }
+        return CGDisplayIsActive(display) != 0 && CGDisplayIsAsleep(display) == 0
+        #else
+        return nil
+        #endif
+    }
+
     static func cpuTicks() -> BenchCPUTicks? {
         #if os(macOS)
         let host = mach_host_self()
