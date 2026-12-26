@@ -267,13 +267,7 @@ final class InspectionStore: ObservableObject {
         panel.message = "Unzip your own MacCheck report and select report.json. Only reopen a file you trust."
         guard panel.runModal() == .OK, let url = panel.url, canReplace() else { return }
         do {
-            let metadata = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
-            guard metadata.isRegularFile == true, metadata.isSymbolicLink != true,
-                  let size = metadata.fileSize, size <= Report.maximumBytes else { throw ReportError.invalid }
-            let handle = try FileHandle(forReadingFrom: url)
-            defer { try? handle.close() }
-            let data = try handle.read(upToCount: Report.maximumBytes + 1) ?? Data()
-            let imported = try Report.reopen(data)
+            let imported = try ReportFile.openInspection(at: url)
             reset()
             session = imported
             page = .report
@@ -320,7 +314,22 @@ final class InspectionStore: ObservableObject {
     }
 }
 
-private enum ReportFile {
+enum ReportFile {
+    static func openInspection(at url: URL) throws -> Inspection {
+        guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw ReportError.invalid }
+        let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { throw ReportError.invalid }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0,
+              (metadata.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+              metadata.st_size > 0, metadata.st_size <= Report.maximumBytes else { throw ReportError.invalid }
+        let data = try handle.read(upToCount: Report.maximumBytes + 1) ?? Data()
+        guard data.count == metadata.st_size else { throw ReportError.invalid }
+        return try Report.reopen(data)
+    }
+
     static func write(_ bytes: Data, to url: URL) throws {
         guard url.isFileURL, url.pathExtension.lowercased() == "zip" else { throw ReportError.invalid }
         let descriptor = open(url.path, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))

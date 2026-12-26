@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// Scalar references for validating output from two independent Metal pipelines.
 /// Keep these in sync with the shader and the tests when the benchmark version changes.
@@ -6,6 +7,12 @@ enum BenchGPUReference {
     static let computeCount = 262_144
     static let computeRounds = 128
     static let side = 1_024
+
+    static func utilization(_ input: Any?) -> Double? {
+        guard let value = input as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+              (0...100).contains(value.doubleValue) else { return nil }
+        return value.doubleValue
+    }
 
     static func word(index: Int, salt: UInt32) -> UInt32 {
         var value = UInt32(index & 255) &+ salt
@@ -114,10 +121,9 @@ final class BenchGPU {
     private func utilization() -> Double? {
         guard accelerator != 0,
               let stats = IORegistryEntryCreateCFProperty(accelerator, "PerformanceStatistics" as CFString,
-                                                          kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
-              let value = stats["Device Utilization %"] as? NSNumber, (0...100).contains(value.doubleValue)
+                                                          kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any]
         else { return nil }
-        return value.doubleValue
+        return BenchGPUReference.utilization(stats["Device Utilization %"])
     }
 
     static func run(_ session: BenchSession, seconds: Double? = nil) throws {
@@ -158,6 +164,7 @@ final class BenchGPU {
         let start = BenchClock.seconds
         let end = start + seconds
         var samples = [Double]()
+        defer { session.partial(id, title, unit, samples) }
         var gpuTime = 0.0
         var timedCommands = 0
         var salt: UInt32 = 1

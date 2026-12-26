@@ -6,6 +6,7 @@ import MacCheckCore
 struct MacCheckApp: App {
     @NSApplicationDelegateAdaptor(MacCheckDelegate.self) private var delegate
     @StateObject private var store = InspectionStore()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         Window("MacCheck", id: "inspection") {
@@ -14,6 +15,7 @@ struct MacCheckApp: App {
                 .frame(minWidth: 986, minHeight: 646)
                 .onAppear {
                     delegate.store = store
+                    delegate.restore = { [openWindow] in openWindow(id: "inspection") }
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
                     #if DEBUG
@@ -51,6 +53,14 @@ struct MacCheckApp: App {
 @MainActor
 final class MacCheckDelegate: NSObject, NSApplicationDelegate {
     weak var store: InspectionStore?
+    var restore: (() -> Void)?
+    private func showInspection(_ window: NSWindow?) {
+        if let window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.restore?() }
+        }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
@@ -58,7 +68,7 @@ final class MacCheckDelegate: NSObject, NSApplicationDelegate {
         guard let store else { return .terminateNow }
         let window = sender.windows.first { $0.title == "MacCheck" }
         if store.exporting {
-            window?.makeKeyAndOrderFront(nil)
+            showInspection(window)
             store.message = "Wait for export to finish before closing."
             return .terminateCancel
         }
@@ -69,7 +79,7 @@ final class MacCheckDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "Keep working")
             alert.addButton(withTitle: "Quit")
             guard alert.runModal() == .alertSecondButtonReturn else {
-                window?.makeKeyAndOrderFront(nil)
+                showInspection(window)
                 return .terminateCancel
             }
         }
@@ -127,6 +137,7 @@ struct InspectorRoot: View {
                     .background(Color.inspection.opacity(0.1))
                 }
                 detail
+                    .modifier(InspectionScrollEdges())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .id(store.page)
                     .transition(.opacity)
@@ -166,6 +177,22 @@ struct InspectorRoot: View {
     private func guided(_ section: ManualSection) -> some View {
         PhysicalView(responses: store.binding(\.manual), codes: store.binding(\.codes),
                      appleSilicon: store.isAppleSilicon, section: section, active: store.active)
+    }
+}
+
+/// The inspection window has no toolbar above the content. Keep the scroll surface
+/// independent of the translucent window chrome, including when rendering for print.
+private struct InspectionScrollEdges: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top).padding(.top, 4)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 

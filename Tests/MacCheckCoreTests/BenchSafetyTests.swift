@@ -118,6 +118,10 @@ final class BenchSafetyTests: XCTestCase {
             _ = session.run(preflightSeconds: 0) { ran = true }
             XCTAssertEqual(ran, area == .security)
         }
+        let prior = Finding("fixture", .storage, "Fixture", "Fault", status: .failed)
+        let blocked = BenchSession(.cpu, context: RunContext(prior: [prior]), capture: { BenchFixture.normal })
+        let rows = blocked.run(preflightSeconds: 0) { XCTFail("Direct use must honor the same safety rules as the plan") }
+        XCTAssertEqual(rows.first?.status, .inconclusive)
     }
 
     func testFailureSeverityAndMessagePrivacy() {
@@ -159,6 +163,26 @@ final class BenchSafetyTests: XCTestCase {
         XCTAssertEqual(results.first { $0.id == "thermal.cpu.speed" }?.status, .info)
         XCTAssertEqual(results.first { $0.id == "thermal.cpu.available" }?.value, "4 minimum")
         XCTAssertFalse(results.contains { $0.critical })
+    }
+
+    func testThermalEvidenceRequiresSimultaneousPolicyAndPressureReadings() {
+        for overlap in [true, false] {
+            var state = BenchFixture.normal
+            let session = BenchSession(.cpu, context: RunContext(), capture: { state })
+            let rows = session.run(preflightSeconds: 0) {
+                state.limits = BenchCPULimits(["CPU_Speed_Limit": 78, "CPU_Scheduler_Limit": 100])
+                state.thermal = overlap ? .fair : .nominal
+                try session.poll(force: true)
+                state.thermal = .fair
+                state.limits = BenchCPULimits(["CPU_Speed_Limit": 100, "CPU_Scheduler_Limit": 100])
+            }
+            let speed = rows.first { $0.id == "thermal.cpu.speed" }
+            let scheduler = rows.first { $0.id == "thermal.cpu.scheduler" }
+            XCTAssertEqual(speed?.detail.contains("coincided"), overlap)
+            XCTAssertEqual(scheduler?.detail.contains("coincided"), false)
+            XCTAssertEqual(rows.first { $0.id == "thermal.cpu" }?.samples, [0, overlap ? 1 : 0, 1])
+            XCTAssertFalse(rows.contains { $0.status == .failed })
+        }
     }
 
     func testDischargeRequiresHeadroomAndConfirmedUnpluggedPower() {

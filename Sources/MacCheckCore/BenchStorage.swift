@@ -104,6 +104,13 @@ enum BenchStorage {
         var writeLatency = [Double](), readLatency = [Double]()
         var writeP95 = [Double](), readP95 = [Double]()
         var written = 0
+        defer {
+            // Write timings count only once their matching readback has passed.
+            session.partial("storage.sequentialRead", "Sequential read", "MiB/s", seqRead)
+            session.partial("storage.sequentialWrite", "Sequential write", "MiB/s", Array(seqWrite.prefix(seqRead.count)))
+            session.partial("storage.randomRead", "Random read", "MiB/s", randRead)
+            session.partial("storage.randomWrite", "Random write", "MiB/s", Array(randWrite.prefix(randRead.count)))
+        }
 
         func progress(_ pass: Int, _ phase: Int, _ index: Int, _ count: Int, _ label: String) throws {
             try session.poll()

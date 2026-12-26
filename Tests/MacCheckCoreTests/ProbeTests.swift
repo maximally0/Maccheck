@@ -88,6 +88,16 @@ final class ProbeIdentityTests: XCTestCase {
         XCTAssertNil(result["hardware.efficiency"])
     }
 
+    func testIdenticalSerialPlaceholdersCannotPass() {
+        for serial in ["0000000000", "XXXXXXXXXXXX", "1234567890", "SERIALNUMBER"] {
+            let hw = HardwareProbe(report: ["SPHardwareDataType": [["serial_number": serial]]], serial: serial)
+            let rows = hw.findings()
+            XCTAssertEqual(rows["hardware.serial"]?.sensitive, true)
+            XCTAssertEqual(rows["hardware.serialquality"]?.status, .warning)
+            XCTAssertEqual(rows["hardware.serialmatch"]?.status, .inconclusive)
+        }
+    }
+
     func testUnknownAndInjectedValuesAreNotEchoed() {
         let attack = "<script>do-not-persist</script>"
         let probe = HardwareProbe(report: ["SPHardwareDataType": [["machine_name": attack, "model_number": attack, "boot_rom_version": attack]]],
@@ -108,6 +118,50 @@ final class ProbeIdentityTests: XCTestCase {
         let result = HardwareProbe(machineID: "MacBookPro15,4", chipName: brand).findings()
         XCTAssertEqual(result["hardware.chip"]?.value, brand)
         XCTAssertNil(result["hardware.chipmatch"])
+    }
+
+    func testIntelYearIsRefinedOnlyByPublishedSalesCodes() {
+        let cases = [
+            ("MacBookPro15,1", "MR942LL/A", "2018"), ("MacBookPro15,1", "MV922HN/A", "2019"),
+            ("MacBookPro15,2", "MR9U2J/A", "2018"), ("MacBookPro15,2", "MV9A2LL/A", "2019"),
+            ("MacBookAir7,2", "MJVE2HN/A", "2015"), ("MacBookAir7,2", "MQD42LL/A", "2017"),
+            ("MacBookAir6,1", "MD711LL/A", "2013"), ("MacBookAir6,1", "MD711LL/B", "2014"),
+            ("MacBookPro11,1", "MGX82LL/A", "mid 2014"), ("MacBookPro11,2", "ME294LL/A", "late 2013")
+        ]
+        for (model, part, year) in cases {
+            let profile: ProbeMap = ["SPHardwareDataType": [["machine_model": model, "model_number": part]]]
+            let label = HardwareProbe(report: profile).findings()["hardware.model"]?.value ?? ""
+            XCTAssertTrue(label.contains(year), label)
+            XCTAssertFalse(label.contains(" or "), label)
+        }
+        for code in ["Z0EXAMPLE/A", "MR9U2J/A", "MV922LL/B", "MV922"] {
+            XCTAssertEqual(MacBookCatalog.model("MacBookPro15,1", part: code), MacBookCatalog.model("MacBookPro15,1"))
+        }
+        XCTAssertEqual(MacBookCatalog.intelSupport("MacBookPro16,2", installedMajor: 26)?.value, "Tahoe 26")
+        XCTAssertEqual(MacBookCatalog.intelSupport("MacBookPro16,3", installedMajor: 26)?.status, .warning)
+        XCTAssertEqual(MacBookCatalog.intelSupport("MacBookAir8,1", installedMajor: 14)?.status, .info)
+        XCTAssertNil(MacBookCatalog.intelSupport("MacBookAir10,1", installedMajor: 27))
+    }
+
+    func testPhysicalCoreCountsRemainSeparateFromPowerPolicy() {
+        XCTAssertEqual(HardwareProbe.profileCPU("proc 8:4:4"), 8)
+        XCTAssertEqual(HardwareProbe.profileCPU("proc 18:6:0:12"), 18)
+        XCTAssertEqual(HardwareProbe.profileCPU("proc 18:6:12:0"), 18)
+        XCTAssertNil(HardwareProbe.profileCPU("proc 10:6:0:8"))
+        XCTAssertNil(HardwareProbe.profileCPU("proc 10:6:4 extra"))
+        var probe = HardwareProbe(report: ["SPHardwareDataType": [["number_processors": "proc 8:4:4"]],
+                                           "SPDisplaysDataType": [["sppci_model": "Apple M3", "sppci_cores": 10]]],
+                                  machineID: "Mac15,12", chipName: "Apple M3", gpuCores: 8)
+        XCTAssertEqual(probe.findings()["hardware.cpu"]?.value, "8")
+        XCTAssertNil(probe.findings()["hardware.performance"])
+        probe.coreCounts = ["cpu": 8, "available": 6]
+        let rows = probe.findings()
+        XCTAssertEqual(rows["hardware.availablecpu"]?.value, "6")
+        XCTAssertEqual(rows["hardware.cpu"]?.value, "8")
+        XCTAssertNil(rows["hardware.cpumatch"])
+        XCTAssertEqual(rows["hardware.gpumatch"]?.status, .warning)
+        probe.coreCounts["cpu"] = 12
+        XCTAssertEqual(probe.findings()["hardware.cpumatch"]?.status, .warning)
     }
 }
 
@@ -436,6 +490,7 @@ final class ProbeStorageTests: XCTestCase {
         XCTAssertFalse(StorageProbe.canVerify(info))
         XCTAssertEqual(StorageProbe.verification(nil).status, .inconclusive)
         XCTAssertEqual(StorageProbe.verification("File system check exit code is 1").status, .inconclusive)
+        XCTAssertEqual(StorageProbe.verification("File system check exit code is 1\nFile system check exit code is 0").status, .inconclusive)
         XCTAssertEqual(StorageProbe.verification("File system check exit code is 0\nFinished").status, .passed)
     }
 
@@ -498,6 +553,8 @@ final class ProbeEnvironmentTests: XCTestCase {
         XCTAssertEqual(r["thermal.fans"]?.value, "1920 rpm")
         XCTAssertNil(r["thermal.cpu"], "Sensor IDs must not collide with benchmark thermal observations")
         XCTAssertEqual(ThermalProbe(pressure: "Nominal", cooling: "Fanless").findings()["thermal.fans"]?.status, .info)
+        let hot = ThermalProbe(pressure: "Nominal", sensors: [["type": "temperature", "current-value": 105 * 65536, "location": "GPU 0"]])
+        XCTAssertTrue(ScanPlan.shouldStop(after: hot.findings()))
     }
 
     func testConnectionMetadataContainsNoPeerNames() {
@@ -513,6 +570,13 @@ final class ProbeEnvironmentTests: XCTestCase {
         XCTAssertEqual(r["peripherals.rssi"]?.value, "-50 dBm")
         XCTAssertFalse(String(describing: r).contains("private-"))
         XCTAssertNil(ConnectivityProbe(wifiOn: false, wifiSignal: 0, wifiRate: 0).findings()["peripherals.rate"])
+        XCTAssertEqual(r["peripherals.wifiassociation"]?.status, .inconclusive)
+        var latest = ConnectivityProbe(profile: profile, wifiOn: true, wifiStation: true)
+        latest.profile["SPUSBHostDataType"] = [["_name": "private-host"], ["_name": "private-controller"]]
+        let modern = latest.findings()
+        XCTAssertEqual(modern["peripherals.wifiassociation"]?.value, "Joined as a client")
+        XCTAssertEqual(modern["peripherals.usb"]?.value, "2")
+        XCTAssertFalse(String(describing: modern).contains("private-"))
     }
 
     func testReliabilityOnlyAcceptsExpectedMetadata() {
@@ -539,6 +603,22 @@ final class ProbeEnvironmentTests: XCTestCase {
     func testCancellationBeforeAcquisition() {
         for check in Check.allCases where !check.isWorkload {
             XCTAssertTrue(ProbeEngine.run(check, context: RunContext(isCancelled: { true })).isEmpty)
+        }
+    }
+
+    func testForensicHistoryUsesOnlyCoarseAgeBuckets() {
+        let now = Date(timeIntervalSince1970: 1_735_689_600)
+        for days in [30, 90] {
+            var probe = ReliabilityProbe(windowDays: days)
+            for age in [1, 7, 8, 30, 65, 95] {
+                XCTAssertTrue(probe.record(.panic, modified: now.addingTimeInterval(-86_400 * Double(age)), now: now))
+            }
+            XCTAssertFalse(probe.record(.panic, modified: now.addingTimeInterval(60), now: now))
+            XCTAssertEqual(probe.counts[.panic], days == 30 ? 4 : 5)
+            XCTAssertEqual(probe.recent[.panic], 2)
+            let rows = probe.findings()
+            XCTAssertTrue(rows["reliability.panic"]?.detail.contains("2 visible") == true)
+            XCTAssertFalse(String(describing: rows).contains("2025-01-01"))
         }
     }
 
@@ -602,6 +682,9 @@ final class ProbeComponentTests: XCTestCase {
         XCTAssertEqual(results["display.type"]?.value, "Liquid Retina XDR")
         XCTAssertEqual(results["display.depth"]?.value, "30 bits")
         XCTAssertFalse(String(describing: results).contains("do-not-return"))
+        let screen: ProbeMap = ["spdisplays_connection_type": "spdisplays_internal", "spdisplays_depth": "CGSThirtytwoBitColor"]
+        let data: ProbeMap = ["SPDisplaysDataType": [["spdisplays_ndrvs": [screen]]]]
+        XCTAssertEqual(ComponentProbe(report: data, physicalBytes: 0).display()["display.depth"]?.value, "32 bits")
     }
 
     func testBatteryUnitsDoNotMixAndServiceTakesPriority() {

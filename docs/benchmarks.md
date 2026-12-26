@@ -2,6 +2,8 @@
 
 MacCheck measures this Mac running a small set of repeatable jobs. It checks the computed answers, copied memory and temporary file contents as well as timing them. A passing verification means the **tested output** matched. A raw speed by itself cannot establish that the machine is healthy.
 
+If you stop midway or a safety limit interrupts a test, the partial report retains completed sampling windows. An unfinished phase is marked inconclusive and excluded from reference comparisons. A temporary file write counts only after the matching readback has passed.
+
 ## Before applying load
 
 1. Ask the seller for permission. Skip workloads on a swollen, wet, unusually hot or unstable computer. Run the quick checks first.
@@ -36,7 +38,11 @@ A deterministic 32-bit integer chain runs in blocks of 262,144 iterations. Each 
 
 The unit is millions of loop iterations per second. Approximately one-second windows use monotonic uptime. Short batches allow safety checks and cancellation between windows. The CPU load graph data in the report uses system-wide user, system, nice and idle tick deltas. It includes other programs. A brief pre-test sample helps flag busy conditions.
 
-Where available, the report lists the declared CPU clock and the lowest power-management speed and scheduling limits observed during the CPU and GPU runs. Less than 100% indicates a policy limit. Heat, charging or power settings can explain it. macOS does not consistently expose live per-core frequencies or die temperatures via public APIs. When the initial scan finds mapped CPU, GPU or fan sensors, MacCheck checks them again about every five seconds during workloads. The reported peak uses the highest exposed sensor at each observation. Legacy sensor names and units are model-dependent, so these values have low confidence. Read-only AppleSMC telemetry is a separate opt-in. Only an explicitly selected probe with usable readings can enable its periodic sampling. Mapped values are labeled separately from legacy I/O Registry values and have low confidence.
+Where available, the report lists the declared CPU clock and the lowest power-management speed and scheduling limits observed during the CPU and GPU runs. Less than 100% indicates a policy limit. Heat, charging or power settings can explain it. MacCheck flags a possible link to heat only if it observed a limit and elevated pressure together. It cannot establish causation.
+
+The report's thermal pressure samples use 0 for nominal, 1 for fair, 2 for serious and 3 for critical. The app records pressure at the start, roughly every second under load and at the end. Extra safety checks can add samples. Unknown readings are omitted.
+
+macOS does not consistently expose live per-core frequencies or die temperatures via public APIs. When the initial scan finds mapped CPU, GPU or fan sensors, MacCheck checks them again about every five seconds during workloads. The reported peak uses the highest exposed sensor at each observation. Legacy sensor names and units are model-dependent, so these values have low confidence. Read-only AppleSMC telemetry is a separate opt-in. Only an explicitly selected probe with usable readings can enable its periodic sampling. Mapped values are labeled separately from legacy I/O Registry values and have low confidence.
 
 ### Metal compute and rendering
 
@@ -83,7 +89,7 @@ Matching requires model identifier, chip, host and process architectures, CPU gr
 ## Implementation sources and audit
 
 - Apple documents [Metal compute](https://developer.apple.com/documentation/metal/performing-calculations-on-a-gpu), [shader compilation](https://developer.apple.com/documentation/metal/mtldevice/makelibrary(source:options:)) and [command timestamps](https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpuendtime).
-- Apple documents [thermal pressure](https://developer.apple.com/documentation/foundation/processinfo/thermalstate-swift.property), [Low Power Mode](https://developer.apple.com/documentation/foundation/processinfo/islowpowermodeenabled) [CPU power limits](https://developer.apple.com/documentation/iokit/1557079-iopmcopycpupowerstatus) and [memory pressure events](https://developer.apple.com/documentation/dispatch/dispatchsourcememorypressure).
+- Apple documents [thermal pressure](https://developer.apple.com/documentation/foundation/processinfo/thermalstate-swift.property), [Low Power Mode](https://developer.apple.com/documentation/foundation/processinfo/islowpowermodeenabled), [CPU power limits](https://developer.apple.com/documentation/iokit/1557079-iopmcopycpupowerstatus) and [memory pressure events](https://developer.apple.com/documentation/dispatch/dispatchsourcememorypressure).
 - Apple's open-source XNU definitions describe [power policy](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/IOKit/pwr_mgt/IOPM.h), [CPU counters](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/host_info.h), [virtual memory](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/vm_statistics.h), [memory pressure](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/kern_memorystatus_notify.c), [swap](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/sysctl.h) and [file caching controls](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/fcntl.h).
 - [Stats](https://github.com/exelban/stats) (MIT) provided a cross-check on the use of CPU tick deltas, pressure and swap counters. The benchmark avoids private IOReport frequency interfaces and fan control. [fio](https://github.com/axboe/fio/blob/master/HOWTO.rst) and [Memtest86+](https://github.com/memtest86plus/memtest86plus) informed the distinction between workload types and the limitations of application-level memory tests. The optional sensor probe reuses the Stats packet layout and selected sensor mappings under its MIT terms. See the [third-party notices](../THIRD-PARTY-NOTICES.md). No fio or Memtest86+ code or executable is included.
 

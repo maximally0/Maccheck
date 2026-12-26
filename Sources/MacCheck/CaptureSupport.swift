@@ -52,7 +52,7 @@ enum CaptureSupport {
                 guard !store.isRunning, store.session.started != nil,
                       !store.session.measurements.isEmpty else { throw RenderError.inspection }
                 let report = Report(store.session)
-                let resumed = try Report.reopen(Report.encode(report))
+                let resumed = try verifyFiles(report)
                 guard resumed.resumed, resumed.completed == store.session.completed else { throw RenderError.importState }
                 guard !resumed.measurements.contains(where: { $0.sensitive && $0.value != "[redacted]" })
                 else { throw RenderError.redaction }
@@ -71,6 +71,33 @@ enum CaptureSupport {
         }
     }
 
+    /// Exercise the app's actual export and reopen APIs in a fresh private directory.
+    /// Leave only screenshots in the uploaded artifact.
+    private static func verifyFiles(_ report: Report) throws -> Inspection {
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent("MacCheck-test-" + UUID().uuidString)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: folder) }
+        let zip = folder.appendingPathComponent("report.zip")
+        let json = folder.appendingPathComponent("report.json")
+        let link = folder.appendingPathComponent("link.json")
+        let contents = try report.zip()
+        try ReportFile.write(contents, to: zip)
+        guard (try? ReportFile.write(Data(), to: zip)) == nil,
+              try Data(contentsOf: zip) == contents else { throw RenderError.fileSafety }
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-qq", "-j", zip.path, "maccheck-report/report.json", "-d", folder.path]
+        try unzip.run()
+        unzip.waitUntilExit()
+        guard unzip.terminationStatus == 0 else { throw RenderError.fileSafety }
+        try manager.createSymbolicLink(at: link, withDestinationURL: json)
+        guard (try? ReportFile.openInspection(at: link)) == nil else { throw RenderError.fileSafety }
+        let session = try ReportFile.openInspection(at: json)
+        print("App exported a live ZIP, refused overwrite and symlink import, and reopened the extracted report.")
+        return session
+    }
+
     private static func snapshot(_ view: NSView, name: String, directory: URL) throws {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
@@ -78,8 +105,19 @@ enum CaptureSupport {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         guard let data = bitmap.representation(using: .png, properties: [:]), data.count > 10_000 else { throw RenderError.bitmap }
         try data.write(to: directory.appendingPathComponent(name + ".png"), options: .atomic)
+        // Some system materials can be composited outside the cached view surface.
+        // Reject captures where an entire scrolling pane is transparent.
+        var covered = 0
+        for x in 3...9 {
+            for y in 2...8 {
+                let alpha = bitmap.colorAt(x: bitmap.pixelsWide * x / 10, y: bitmap.pixelsHigh * y / 10)?.alphaComponent ?? 0
+                if alpha > 0.5 { covered += 1 }
+            }
+        }
+        print("Native view \(name) has \(covered)/49 opaque interior samples.")
+        guard covered >= 36 else { throw RenderError.transparent }
     }
 
-    enum RenderError: Error { case window, bitmap, keyboard, inspection, importState, redaction }
+    enum RenderError: Error { case window, bitmap, transparent, keyboard, inspection, fileSafety, importState, redaction }
 }
 #endif

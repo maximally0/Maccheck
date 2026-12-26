@@ -91,6 +91,7 @@ final class BenchSession {
     private var previousTicks: BenchCPUTicks?
     private var cpuLoads = [Double]()
     private var cpuLimits = [BenchCPULimits]()
+    private var thermalStates = [BenchThermal]()
     private var sensors = [BenchSensorSample]()
     private var batteryTemperatures = [Double]()
     private var deadline = Double.infinity
@@ -106,8 +107,8 @@ final class BenchSession {
 
     func run(preflightSeconds: Double = 0.45, _ body: () throws -> Void) -> [Finding] {
         do {
-            guard !context.prior.contains(where: { $0.critical && $0.area != .security }) else {
-                throw BenchStop.inconclusive("Resolve earlier critical findings before applying load.")
+            guard !ScanPlan.shouldStop(after: context.prior) else {
+                throw BenchStop.inconclusive("Resolve earlier hardware or safety findings before applying load.")
             }
             context.progress(0, "Checking test conditions")
             deadline = BenchClock.seconds + max(60, 1.5 * check.estimate(context.mode) + 15)
@@ -154,6 +155,7 @@ final class BenchSession {
         }
         if let temp = latest.batteryC, temp.isFinite { batteryTemperatures.append(temp) }
         cpuLimits.append(latest.limits)
+        thermalStates.append(latest.thermal)
         if let sample = latest.sensors, sample.hasValues { sensors.append(sample) }
         try latest.checkSafety()
         if check != .discharge {
@@ -175,6 +177,19 @@ final class BenchSession {
 
     func sample(_ title: String, _ value: Double, _ unit: String) {
         if value.isFinite { context.sample(title, value, unit) }
+    }
+
+    /// An interrupted phase may have finished several validated sampling windows.
+    /// Preserve only those windows, separately from full metrics and reference comparisons.
+    func partial(_ id: String, _ title: String, _ unit: String, _ values: [Double]) {
+        guard !values.isEmpty, !findings.contains(where: { $0.id == id }),
+              let data = BenchSeries(values) else { return }
+        let quantity = values.count == 1 ? "1 sample" : "\(values.count) samples"
+        let detail = "Median of completed, verified samples before the test stopped. Excluded from comparisons."
+        findings.append(Finding("\(id).partial", check.area, "\(title) (partial)",
+                                "\(BenchFormat.number(data.median, 2)) \(unit) · \(quantity)",
+                                status: .inconclusive, detail: detail, source: source,
+                                confidence: .low, samples: values))
     }
 
     /// Record raw results even when no equivalent published measurements exist.
@@ -226,8 +241,17 @@ final class BenchSession {
             for (key, title, values) in policies {
                 guard let low = values.min() else { continue }
                 let unit = key == "available" ? "" : "%"
-                let detail = "Lowest reported policy limit. Power source, Low Power Mode or heat can restrict the CPU. Actual core frequencies may differ."
+                var detail = "Lowest reported policy limit. Power source, Low Power Mode or heat can restrict the CPU. Actual core frequencies may differ."
                 let limited = key != "available" && low < 100
+                if limited {
+                    let overlap = zip(cpuLimits, thermalStates).contains { limits, state in
+                        let value = key == "speed" ? limits.speed : limits.scheduler
+                        return (value ?? 100) < 100 && state.rawValue >= BenchThermal.fair.rawValue
+                    }
+                    if overlap {
+                        detail += " A CPU limit coincided with elevated thermal pressure. Thermal throttling is possible. Let the Mac cool and retest."
+                    }
+                }
                 let investigate = limited && initial.onAC == true && initial.lowPower == false && !conditionsChanged
                 findings.append(Finding("thermal.\(prefix).\(key)", .thermal, "\(title) during \(check.title)",
                                         "\(low)\(unit) minimum", status: investigate ? .warning : .info,
@@ -239,12 +263,14 @@ final class BenchSession {
                                         detail: "Review system thermal pressure and throughput trends.", source: "IOPMCopyCPUPowerStatus"))
             }
         }
-        let thermalDetail = "Pressure is system-wide. It cannot prove clock throttling. Fanless MacBook Air models may slow under sustained load."
+        let pressure = thermalStates.filter { $0 != .unavailable }.map { Double($0.rawValue - 1) }
+        let thermalDetail = "Pressure is system-wide. It cannot prove clock throttling. Fanless MacBook Air models may slow under sustained load." +
+            (pressure.isEmpty ? "" : " Sample codes are 0 nominal, 1 fair, 2 serious and 3 critical. Unknown samples are omitted.")
         let value = "Start \(initial.thermal.name) · peak \(peakThermal.name)"
         findings.append(Finding("thermal.\(prefix)", .thermal, "Pressure during \(check.title)", value,
                                 status: peakThermal.rawValue >= BenchThermal.serious.rawValue ? .warning :
                                     (peakThermal == .unavailable ? .unsupported : (completed ? .passed : .inconclusive)),
-                                detail: thermalDetail, source: "ProcessInfo.thermalState"))
+                                detail: thermalDetail, source: "ProcessInfo.thermalState", samples: pressure))
         let readings: [(String, String, String, [Double])] = [
             ("cpu", "CPU temperature", "°C", sensors.compactMap(\.cpuC)),
             ("gpu", "GPU temperature", "°C", sensors.compactMap(\.gpuC)),

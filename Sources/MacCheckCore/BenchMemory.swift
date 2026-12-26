@@ -100,6 +100,7 @@ enum BenchMemory {
         let payload = half - offset
         let second = words.advanced(by: count / 2 + offset / MemoryLayout<UInt64>.size)
         var samples = [Double]()
+        defer { session.partial("memory.bandwidth", "Memory copy", "GiB/s", samples) }
         repeat {
             let window = BenchClock.seconds
             var seconds = 0.0

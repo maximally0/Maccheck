@@ -85,8 +85,9 @@ struct ComponentProbe {
                 results.append(Finding("display.type", .display, "Panel family", panel,
                                        detail: "Software identification cannot authenticate a display replacement.", source: source))
             }
-            if let depth = ProbeValue.token(display["spdisplays_depth"], #"spdisplays_[0-9]{2}BitColor"#),
-               let bits = ProbeValue.capture(depth, #"^spdisplays_([0-9]{2})BitColor$"#) {
+            let depth = ProbeValue.text(display["spdisplays_depth"]) ?? ""
+            let cg = ["CGSThirtytwoBitColor": "32", "CGSThirtyBitColor": "30", "CGSSixteenBitColor": "16"]
+            if let bits = cg[depth] ?? ProbeValue.capture(depth, #"^spdisplays_(16|24|30|32|64)BitColor$"#) {
                 results.append(Finding("display.depth", .display, "Framebuffer depth", "\(bits) bits",
                                        detail: "The graphics framebuffer may differ from physical panel bit depth.", source: source))
             }

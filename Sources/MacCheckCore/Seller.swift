@@ -123,7 +123,12 @@ public struct SellerInfo: Codable, Equatable, Sendable {
                 value = "Consistent with claim"
             case false:
                 status = critical ? .failed : .warning
-                value = "Does not match claim"
+                if !critical, let reading = measurement, !reading.sensitive {
+                    let units = ["storage.capacity": " GB", "hardware.memory": " GB", "battery.health": "%"]
+                    value = "Listed \(claim)\(units[key] ?? "") · observed \(reading.value)"
+                } else {
+                    value = "Does not match claim"
+                }
             default:
                 status = .inconclusive
                 value = "Could not compare"

@@ -41,11 +41,13 @@ For the Apple silicon notebooks in this catalog, the [offline option tables](../
 
 Storage is checked separately across the published capacities for the whole chassis, with a 10% allowance for provisioning and unit differences. The catalog panel specification is reference information. Scaled display modes and the factory specification are kept separate. No result from the tables substitutes for a missing measurement, a part authenticity check or a performance benchmark.
 
-MacCheck reads physical and logical core counts separately. It reports named performance, efficiency and super cores when macOS supplies them. A core count is never filled in from an advertised configuration. Intel models may lack comparable GPU core counts. System Information can also expose memory type, vendor, rated speed and DIMM fault status. Module error counters are frequently unavailable, particularly with unified memory.
+MacCheck reads physical and logical core counts separately. It prefers the maximum CPU configuration exposed for this boot and records any lower currently available physical CPU count separately. System Information can supply a second total when its cluster counts add up. MacCheck labels performance, efficiency and super cores only when the kernel names them. A core count is never filled in from an advertised configuration. Intel models may lack comparable GPU core counts. System Information can also expose memory type, vendor, rated speed and DIMM fault status. Module error counters are frequently unavailable, particularly with unified memory.
 
 System RAM uses the Mac convention of 1,073,741,824 bytes per GB. Internal disk capacity uses decimal GB. An APFS volume or a snapshot of one is never added to the physical disk capacity.
 
-A model number in System Information is generally a sales part number, distinct from the A-number printed on the enclosure. MacCheck compares the serial from System Information with the I/O Registry and checks the seller's serial when supplied. A disagreement can follow board repair. Ask for documentation. Matching readings alone cannot authenticate the computer. Randomized Apple serial numbers are never used to infer a manufacture date.
+A model number in System Information is generally a sales part number, distinct from the A-number printed on the enclosure. A known order code can resolve an Intel identifier shared across years. Unrecognized and custom orders retain the wider year range. For catalogued Intel Air and Pro models, the report includes the latest compatible macOS listed by Apple in December 2026. A newer installed system warrants checking the installation history. Confirm current app and security update support separately.
+
+MacCheck compares the serial from System Information with the I/O Registry and checks the seller's serial when supplied. Repeated-character and obvious placeholder serials require review. A disagreement can follow board repair. Ask for documentation. Matching readings alone cannot authenticate the computer. Randomized Apple serial numbers are never used to infer a manufacture date.
 
 ## Battery readings
 
@@ -90,7 +92,7 @@ When the optional initial read succeeds, the selected [workloads](benchmarks.md)
 
 ### Crash and shutdown history
 
-Only the system diagnostic report directory and its Retired subdirectory are considered. Names and modification dates classify kernel panics, GPU restarts, sleep or wake failures and shutdown stalls from the last 30 days. The app skips symlinks, limits the directory walk and never opens a crash report. Several files can represent one incident. Missing access, retention limits and clock changes affect coverage.
+Only the system diagnostic report directory and its Retired subdirectory are considered. Names and modification dates classify kernel panics, GPU restarts, sleep or wake failures and shutdown stalls from the last 30 days. Forensic Inspection extends that window to 90 days. Where reports are found, the app identifies how many were modified in the past seven days. It skips symlinks, limits the directory walk and never opens a crash report. Several files can represent one incident. Missing access, retention limits and clock changes affect coverage.
 
 A separate seven-day unified log query restricts results to kernel messages beginning with the previous-shutdown-cause label. Only matching integer codes are retained. There is no universal documented mapping from these codes to hardware faults. The app retains no raw log text, process paths or report filenames.
 
@@ -107,7 +109,9 @@ See Apple's [Activation Lock guidance](https://support.apple.com/en-us/102541), 
 
 ## Privacy and supported APIs
 
-The app uses [Core WLAN signal strength](https://developer.apple.com/documentation/corewlan/cwinterface/rssivalue()) and [transmit rate](https://developer.apple.com/documentation/corewlan/cwinterface/transmitrate()) plus SystemConfiguration's local route state. A Wi-Fi link rate describes radio negotiation. Internet speeds also depend on the local network and service provider. Bluetooth and USB inventory can contain names and addresses in the operating system's transient response. MacCheck retains only whitelisted states and counts. It does not discover nearby devices, scan networks, connect to a network, pair accessories or upload results.
+The app uses [Core WLAN interface mode](https://developer.apple.com/documentation/corewlan/cwinterface/interfacemode()), [signal strength](https://developer.apple.com/documentation/corewlan/cwinterface/rssivalue()) and [transmit rate](https://developer.apple.com/documentation/corewlan/cwinterface/transmitrate()) plus SystemConfiguration's local route state. A client association indicates a link with an access point. A Wi-Fi link rate describes radio negotiation. Internet speeds also depend on the local network and service provider.
+
+USB inventory uses the host controller report on macOS 26 and later, with the earlier USB report as a fallback. Bluetooth and USB inventory can contain names and addresses in the operating system's transient response. MacCheck retains only whitelisted states and counts. It does not discover nearby devices, scan networks, connect to a network, pair accessories or upload results.
 
 Subprocesses use fixed system executable paths, explicit argument arrays, no shell, disabled input and bounded output. Utility output is parsed in memory. Timeouts, permission failures, unrecognized localization, incomplete data and unsupported fields must never produce a clean result by default. Apple System Information and registry keys vary by macOS release.
 

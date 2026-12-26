@@ -63,11 +63,13 @@ extension Report {
             <main>
               <section id="review"><h2>Before paying</h2>
                 \(list("Critical findings", assessment.critical, accent: "failed"))
+                \(list("Security checks to review", assessment.securityReview, accent: "warning"))
                 \(list("Required ownership checks", assessment.outstandingOwnership, accent: "warning"))
                 \(list("Repairs and claims to review", assessment.leverage, accent: "warning"))
                 <p>\(Assessment.limits.htmlEscaped)</p>
                 \(list("Unfinished tests", missing, accent: "inconclusive"))
                 \(list("Not selected", excluded, accent: "info"))
+                \(assessment.missingEvidence.isEmpty ? "" : "<details><summary>Evidence still needed for scoring (\(assessment.missingEvidence.count))</summary>\(list("Additional checks", assessment.missingEvidence, accent: "info"))</details>")
               </section>
               <section id="seller"><h2>Seller claims</h2>
                 <p>Buyer-entered details. Verify against the listing, receipt and hardware.</p>

@@ -59,9 +59,12 @@ struct ThermalProbe {
         for kind in ["CPU", "GPU", "Other"] {
             let id = "thermal.sensor.\(kind.lowercased())"
             if let list = temperatures[kind], let max = list.max() {
+                let hot = max >= 105 && kind != "Other"
                 readings.append(Finding(id, .thermal, "\(kind) temperature", "\(ProbeValue.decimal(max)) °C",
-                                        detail: "Highest of \(list.count) exposed sensor readings. Sensor locations differ by model.",
-                                        source: source, confidence: .low, samples: list))
+                                        status: hot ? .warning : .info,
+                                        detail: hot ? "A channel reached the 105 °C inspection cutoff. Let the Mac cool and retest." :
+                                            "Highest of \(list.count) exposed sensor readings. Sensor locations differ by model.",
+                                        source: source, confidence: .low, critical: hot, samples: list))
             } else if kind != "Other" {
                 readings.append(Finding(id, .thermal, "\(kind) temperature", "Not exposed", status: .unsupported,
                                         detail: "Many Macs expose system pressure without individual sensor temperatures. Inspect sustained performance.",
@@ -89,6 +92,7 @@ struct ConnectivityProbe {
     var wifiSignal: Int?
     var wifiNoise: Int?
     var wifiRate: Double?
+    var wifiStation = false
 
     func findings() -> [Finding] {
         let source = "CoreWLAN"
@@ -99,6 +103,13 @@ struct ConnectivityProbe {
                     status: wifiOn == nil ? .unsupported : .info,
                     detail: "No networks are scanned or joined. Internet access is not tested.", source: source)
         ]
+        if wifiOn == true {
+            result.append(Finding("peripherals.wifiassociation", .peripherals, "Wi-Fi network association",
+                                  wifiStation ? "Joined as a client" : "Not confirmed",
+                                  status: wifiStation ? .info : .inconclusive,
+                                  detail: "A client connection to an access point does not establish internet access. No network name is collected.",
+                                  source: "CoreWLAN · interface mode"))
+        }
         if let wifiRoute, wifiOn == true {
             result.append(Finding("peripherals.wifiroute", .peripherals, "Wi-Fi is a primary route",
                                   wifiRoute ? "Yes" : "No",
@@ -119,7 +130,7 @@ struct ConnectivityProbe {
         let bt = ProbeValue.rows(profile["SPBluetoothDataType"]).first
         let controller = ProbeValue.map(bt?["controller_properties"])
         let bluetooth: Bool?
-        switch ProbeValue.text(controller["controller_state"])?.lowercased() {
+        switch ProbeValue.text(controller["controller_state"] ?? bt?["controller_state"])?.lowercased() {
         case "attrib_on", "on": bluetooth = true
         case "attrib_off", "off": bluetooth = false
         default: bluetooth = nil
@@ -133,7 +144,8 @@ struct ConnectivityProbe {
             result.append(Finding("peripherals.connected", .peripherals, "Bluetooth connections", "\(connections.count)",
                                   detail: "Count only. Device names and addresses are omitted.", source: "System Information · Bluetooth"))
         }
-        for (key, label, id) in [("SPUSBDataType", "USB buses", "usb"), ("SPThunderboltDataType", "Thunderbolt / USB4 buses", "thunderbolt"),
+        let usbKey = ProbeValue.rows(profile["SPUSBHostDataType"]).isEmpty ? "SPUSBDataType" : "SPUSBHostDataType"
+        for (key, label, id) in [(usbKey, "USB buses", "usb"), ("SPThunderboltDataType", "Thunderbolt / USB4 buses", "thunderbolt"),
                                  ("SPCardReaderDataType", "Card reader entries", "sd")] {
             let count = ProbeValue.rows(profile[key]).count
             result.append(Finding("peripherals.\(id)", .peripherals, label, count > 0 ? "\(count)" : "None reported",
@@ -186,6 +198,7 @@ extension LocalProbe {
         if let wifi = CWWiFiClient.shared().interface() {
             probe.wifiOn = wifi.powerOn()
             if probe.wifiOn == true {
+                probe.wifiStation = wifi.interfaceMode() == .station
                 probe.wifiSignal = wifi.rssiValue()
                 probe.wifiNoise = wifi.noiseMeasurement()
                 probe.wifiRate = wifi.transmitRate()
@@ -201,7 +214,14 @@ extension LocalProbe {
             }
         }
         context.progress(0.5, "Checking Bluetooth and peripheral buses")
-        probe.profile = profile(["SPBluetoothDataType", "SPUSBDataType", "SPThunderboltDataType", "SPCardReaderDataType"])
+        let modern = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+        let usb = modern ? "SPUSBHostDataType" : "SPUSBDataType"
+        let common = ["SPBluetoothDataType", "SPThunderboltDataType", "SPCardReaderDataType"]
+        probe.profile = profile(common + [usb])
+        if modern && ProbeValue.rows(probe.profile[usb]).isEmpty && !context.isCancelled() {
+            let fallback = profile((probe.profile.isEmpty ? common : []) + ["SPUSBDataType"])
+            probe.profile.merge(fallback) { current, _ in current }
+        }
         return probe.findings()
     }
 }

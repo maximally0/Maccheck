@@ -94,8 +94,13 @@ final class ReportTests: XCTestCase {
 
     func testMissingLocalSecurityEvidenceOrIdentityContradictionSuppressesScore() {
         var session = complete()
+        XCTAssertTrue(session.assessment().missingEvidence.isEmpty)
         session.measurements.removeAll { $0.id == "security.mdm" }
         XCTAssertNil(session.assessment().score)
+        XCTAssertTrue(session.assessment().missingEvidence.contains { $0.contains("MDM") })
+        session.measurements.append(Finding("security.mdm", .security, "Management", "Unknown", status: .inconclusive))
+        XCTAssertNil(session.assessment().score)
+        XCTAssertFalse(session.assessment().securityReview.isEmpty)
         session = complete()
         session.seller.memoryGB = "32"
         XCTAssertNil(session.assessment().score)
@@ -103,6 +108,32 @@ final class ReportTests: XCTestCase {
         session = complete()
         session.measurements.append(Finding("hardware.factory", .hardware, "Configuration", "Unlisted", status: .warning))
         XCTAssertNil(session.assessment().score)
+    }
+
+    func testNonCriticalSecurityWarningIsNeverNegotiationLeverage() {
+        var session = complete()
+        session.measurements.append(Finding("security.profiles", .security, "Profiles", "Visible", status: .warning))
+        let report = Report(session)
+        XCTAssertFalse(report.assessment.securityReview.isEmpty)
+        XCTAssertTrue(report.assessment.leverage.isEmpty)
+        XCTAssertEqual(report.assessment.decision, "Review security before purchase")
+        XCTAssertTrue(report.html.contains("Security checks to review"))
+        XCTAssertTrue(report.summary.contains("Profiles"))
+        session.manual["camera"] = ManualResponse(status: .skipped)
+        XCTAssertTrue(session.assessment().missingEvidence.contains { $0.contains("Sound & video") })
+    }
+
+    func testImportedTextDoesNotTrustEditOrRedactedFlag() throws {
+        var session = fixture()
+        session.measurements.append(Finding("hardware.edited", .hardware, "SSID: PrivateNetwork", "test@private.example",
+                                            detail: "/Users/SomePerson/secret", source: "abc\u{202e}def"))
+        let reopened = try Report.reopen(Report.encode(Report(session)))
+        let results = Report(reopened).markdown
+        for leaked in ["PrivateNetwork", "test@", "SomePerson", "\u{202e}"] {
+            XCTAssertFalse(results.contains(leaked))
+        }
+        session.measurements.append(Finding("hardware.edited", .battery, "Duplicate", "Second row"))
+        XCTAssertThrowsError(try Report.reopen(Report.encode(Report(session))))
     }
 
     func testBatteryAndSalesPartComparisons() {

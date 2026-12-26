@@ -54,6 +54,12 @@ public struct Report: Codable, Sendable {
         finishedChecks = session.completed
         let hidden = session.measurements.filter(\.sensitive).map(\.value) + [session.seller.serial]
         var seller = session.seller.cleaned(includeIdentifiers: options.includeIdentifiers, includeNotes: options.includeNotes)
+        if !options.includeIdentifiers {
+            for secret in hidden where (5...128).contains(secret.count) {
+                if seller.country.localizedCaseInsensitiveContains(secret) { seller.country = "" }
+                if seller.city.localizedCaseInsensitiveContains(secret) { seller.city = "" }
+            }
+        }
         if options.includeNotes {
             seller.notes = Privacy.note(seller.notes, includeIdentifiers: options.includeIdentifiers, knownSecrets: hidden)
         }
@@ -117,6 +123,10 @@ public struct Report: Codable, Sendable {
         let identifiers: Set<String> = ["hardware.serial", "battery.serial", "battery.adapterserial"]
         guard let report = try? reader.decode(Report.self, from: data),
               report.schema == MacCheckVersion.reportSchema, report.appVersion == MacCheckVersion.app,
+              report.manual.count <= ManualCatalog.items.count,
+              report.manual.values.allSatisfy({ $0.notes.utf8.count <= 8192 }),
+              report.seller.accessories.count <= SellerInfo.accessoryOptions.count,
+              report.seller.notes.utf8.count <= 8192, report.seller.serial.utf8.count <= 128,
               report.findings.count <= 768,
               report.finishedChecks.count <= Check.allCases.count, report.selectedChecks.count <= Check.allCases.count,
               Set(report.selectedChecks).count == report.selectedChecks.count,
@@ -166,8 +176,9 @@ public struct Report: Codable, Sendable {
         for row in report.findings where !row.id.hasPrefix("manual.") && !row.id.hasPrefix("apple.") {
             if row.id.hasPrefix("claim.") || row.id == "previous.serialComparison" { continue }
             let confidential = identifiers.contains(row.id)
-            session.measurements.append(Finding(row.id, row.area, row.title, row.value, status: row.status,
-                                                detail: row.detail, source: row.source, confidence: .low,
+            session.measurements.append(Finding(row.id, row.area, Privacy.importedText(row.title),
+                                                Privacy.importedText(row.value), status: row.status,
+                                                detail: Privacy.importedText(row.detail), source: Privacy.importedText(row.source), confidence: .low,
                                                 sensitive: confidential, critical: row.critical, samples: row.samples))
         }
         return session

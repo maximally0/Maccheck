@@ -89,6 +89,16 @@ final class BenchReferenceTests: XCTestCase {
         XCTAssertEqual(decoded.configuration.benchmarkVersion, BenchmarkEngine.version)
     }
 
+    func testMatchingUnknownStorageModelsAndMemorySizesIsInsufficient() throws {
+        let machine = try configuration()
+        let database = try BenchDatabase(records: [record()])
+        for area in [Area.storage, .memory] {
+            let result = database.comparison(for: "fixture.metric", area: area, title: "Fixture", unit: "fixture/s",
+                                             observed: 80, configuration: machine, stable: true, optimized: true)
+            XCTAssertEqual(result.status, .inconclusive)
+        }
+    }
+
     func testTrendPolicyDoesNotBlameExpectedPowerSavingOrFanlessCooling() throws {
         let decline = try XCTUnwrap(BenchSeries([100, 100, 90, 90, 77, 79]))
         func warning(_ snapshot: BenchSnapshot, activity: Double? = 10, cooling: String = "Active",

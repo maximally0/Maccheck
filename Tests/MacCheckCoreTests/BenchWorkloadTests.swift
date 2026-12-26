@@ -45,6 +45,48 @@ final class BenchWorkloadTests: XCTestCase {
         XCTAssertEqual(BenchGPUReference.pixel(index: 1_048_575, salt: 3), 0xffff_00ff)
     }
 
+    func testDriverUtilizationRejectsBooleansAndInvalidPercentages() {
+        XCTAssertEqual(BenchGPUReference.utilization(0), 0)
+        XCTAssertEqual(BenchGPUReference.utilization(62.5), 62.5)
+        XCTAssertEqual(BenchGPUReference.utilization(100), 100)
+        for invalid: Any in [true, false, "45%", -0.1, 101, Double.nan, Double.infinity] {
+            XCTAssertNil(BenchGPUReference.utilization(invalid))
+        }
+    }
+
+    func testCancellationPreservesOnlyCompletedCPUSamplesWithoutScoring() throws {
+        var cancelled = false
+        let context = RunContext(isCancelled: { cancelled }, sample: { _, _, _ in cancelled = true })
+        let session = BenchSession(.cpu, context: context, capture: { BenchFixture.normal })
+        let results = session.run(preflightSeconds: 0) { try BenchCPU.run(session, seconds: 20, workers: 1) }
+        let metric = results.first { $0.id == "cpu.single.partial" }
+        XCTAssertEqual(metric?.samples.count, 1)
+        XCTAssertEqual(metric?.status, .inconclusive)
+        XCTAssertEqual(results.first { $0.id == "cpu.stop" }?.value, "Cancelled")
+        XCTAssertFalse(results.contains { $0.id.hasSuffix(".comparison") || $0.id == "cpu.validation" })
+
+        var inspection = Inspection()
+        inspection.mode = .standard
+        inspection.selected = [.cpu]
+        inspection.phase = .cancelled
+        inspection.measurements = results
+        let report = Report(inspection)
+        XCTAssertNil(report.assessment.score)
+        let files = try report.files()
+        struct ExportedMetrics: Decodable {
+            let version: String
+            let measurements: [Finding]
+        }
+        let data = try XCTUnwrap(files["benchmark-results.json"])
+        let exported = try JSONDecoder().decode(ExportedMetrics.self, from: data)
+        XCTAssertEqual(exported.version, BenchmarkEngine.version)
+        XCTAssertEqual(exported.measurements.first { $0.id == "cpu.single.partial" }?.samples, metric?.samples)
+        let reopened = try Report.reopen(XCTUnwrap(files["report.json"]))
+        XCTAssertEqual(reopened.phase, .cancelled)
+        XCTAssertEqual(reopened.measurements.first { $0.id == "cpu.single.partial" }?.status, .inconclusive)
+        XCTAssertNil(reopened.assessment().score)
+    }
+
     func testMemoryBudgetIsBoundedAndFailsClosed() {
         let stats = BenchFixture.stats
         let mib = BenchMemory.mib
@@ -142,6 +184,26 @@ final class BenchWorkloadTests: XCTestCase {
             }
             XCTAssertEqual(result.first { $0.id == "storageSpeed.stop" }?.value, "Cancelled")
             XCTAssertFalse(result.contains { $0.id == "storage.validation" })
+        }
+    }
+
+    func testPartialStorageReportsExcludeUnverifiedWrites() throws {
+        try withDirectory { folder in
+            var cancelled = false
+            let context = RunContext(isCancelled: { cancelled }, sample: { label, _, _ in
+                if label == "Random write" { cancelled = true }
+            })
+            let session = BenchSession(.storageSpeed, context: context, capture: { BenchFixture.normal })
+            let results = session.run(preflightSeconds: 0) {
+                try BenchStorage.withPrivateFile(in: folder) { fd in
+                    try BenchStorage.exercise(session, file: fd, plan: BenchFilePlan(extended: false, fileMiB: 1))
+                }
+            }
+            let partials = results.filter { $0.id.hasSuffix(".partial") }
+            XCTAssertEqual(partials.map(\.id), ["storage.sequentialRead.partial", "storage.sequentialWrite.partial"])
+            XCTAssertTrue(partials.allSatisfy { $0.status == .inconclusive && $0.samples.count == 1 })
+            XCTAssertEqual(results.first { $0.id == "storageSpeed.stop" }?.value, "Cancelled")
+            XCTAssertFalse(results.contains { $0.id == "storage.validation" || $0.id.hasSuffix(".comparison") })
         }
     }
 

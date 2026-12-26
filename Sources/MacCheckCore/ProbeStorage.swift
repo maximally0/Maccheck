@@ -183,9 +183,10 @@ struct StorageProbe {
     }
 
     static func verification(_ text: String?) -> Finding {
-        let completed = text?.split(whereSeparator: \.isNewline).contains { line in
-            line.trimmingCharacters(in: .whitespaces).lowercased() == "file system check exit code is 0"
-        } ?? false
+        let codes = text?.split(whereSeparator: \.isNewline).map {
+            $0.trimmingCharacters(in: .whitespaces).lowercased()
+        }.filter { $0.hasPrefix("file system check exit code") } ?? []
+        let completed = codes == ["file system check exit code is 0"]
         return Finding("storage.filesystem", .storage, "Startup volume verification", completed ? "Exit code 0" : "Not confirmed",
                        status: completed ? .passed : .inconclusive,
                        detail: completed ? "A read-only live check completed. This does not inspect every volume or establish hardware health." :
@@ -234,7 +235,7 @@ struct StorageProbe {
                               source: source, confidence: .medium, critical: failed))
         if let smart { result += smart.findings() }
         if !result.contains(where: { $0.id == "storage.wear" }) {
-            result.append(Finding("storage.wear", .storage, "NVMe wear and error counters", "Unavailable", status: .unsupported,
+            result.append(Finding("storage.wear", .storage, "NVMe wear estimate", "Unavailable", status: .unsupported,
                                   detail: "The drive or macOS did not return a usable wear estimate. Missing wear data is not a clean bill of health.",
                                   source: "diskutil or IOKit · NVMe SMART", confidence: .low))
         }

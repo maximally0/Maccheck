@@ -64,6 +64,7 @@ enum BenchCPU {
         let stop = start + duration
         let unit = "M iterations/s"
         var samples = [Double]()
+        defer { session.partial(id, title, unit, samples) }
         var iteration = 0
         repeat {
             try session.poll()

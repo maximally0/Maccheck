@@ -10,6 +10,25 @@ public struct ExportOptions: Equatable, Sendable {
 }
 
 enum Privacy {
+    private static let importedPatterns = [
+        #"(?:/Users/|/home/|file://|https?://(?!support\.apple\.com/))[^\s]+"#,
+        #"(?<![\p{L}\p{N}._+\-])[\p{L}\p{N}._+\-]+@[\p{L}\p{N}.\-]+"#,
+        #"\b(?:ssid|bssid|username|user|email|phone|network name|hostname|serial number|serial)\s*[:=]\s*.+$"#,
+        #"\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b"#,
+        #"\b[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\b"#
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+
+    /// Reopened reports can be edited outside MacCheck. Never trust even a "redacted" label.
+    /// Do not let bidirectional controls obscure a value or known contact data reach the view.
+    static func importedText(_ text: String) -> String {
+        var cleaned = text.replacingOccurrences(of: #"[\p{Cc}\p{Cf}]+"#, with: " ", options: .regularExpression)
+        for pattern in importedPatterns {
+            cleaned = pattern.stringByReplacingMatches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned),
+                                                       withTemplate: "[redacted]")
+        }
+        return cleaned
+    }
+
     /// Notes are omitted by default. This second layer is best effort for opted-in text.
     static func note(_ text: String, includeIdentifiers: Bool, knownSecrets: [String]) -> String {
         var safe = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
@@ -22,7 +41,7 @@ enum Privacy {
         var patterns = [
             #"(?:/Users/|/home/)[^\s]+"#,
             #"(?:https?|file|ftp)://[^\s]+"#,
-            #"[\w.+\-]+@[\w.\-]+"#,
+            #"(?<![\w.+\-])[\w.+\-]+@[\w.\-]+"#,
             #"(?:\b(?:ssid|bssid|wifi|wi-fi|username|user|account|network|email|phone)\s*[:=]\s*).*$"#,
             #"\b(?:[a-f0-9]{2}[:-]){5}[a-f0-9]{2}\b"#,
             #"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b"#,

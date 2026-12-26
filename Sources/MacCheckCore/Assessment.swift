@@ -81,6 +81,8 @@ public struct AreaAssessment: Codable, Identifiable, Equatable, Sendable {
 public struct Assessment: Codable, Equatable, Sendable {
     public let categories: [AreaAssessment]
     public let outstandingOwnership: [String]
+    public let securityReview: [String]
+    public let missingEvidence: [String]
     public let critical: [String]
     public let leverage: [String]
     public let score: Int?
@@ -104,6 +106,10 @@ public struct Assessment: Codable, Equatable, Sendable {
             (f.status == .failed && [.cpu, .gpu, .memory, .storage, .hardware].contains(f.area))
         }
         critical = restrictions.map { "\($0.title) — \($0.value)" }
+        securityReview = findings.filter { f in
+            f.area == .security && !f.critical && (f.status.needsReview ||
+                (["security.mdm", "security.ade"].contains(f.id) && !recorded.contains(f.id)))
+        }.map { "\($0.title) — \($0.value)" }
         leverage = findings.filter { f in
             f.status.needsReview && !f.critical && f.area != .security && !restrictions.contains(f)
         }.map { "\($0.title) — \($0.value)" }
@@ -131,11 +137,16 @@ public struct Assessment: Codable, Equatable, Sendable {
         }
 
         // A reversible lock is still a hard stop until resolved and the Mac is rechecked.
-        let core: Set<String> = [
-            "hardware.identifier", "hardware.chip", "hardware.memory", "storage.capacity",
-            "battery.health", "battery.cycles", "battery.condition", "cpu.validation",
-            "gpu.validation", "memory.patterns", "storage.sequentialRead", "storage.sequentialWrite",
-            "storage.randomRead", "storage.randomWrite", "storage.validation", "thermal.cpu", "thermal.gpu"
+        let evidenceGroups: [(String, Set<String>)] = [
+            ("Model identifier, processor and memory", ["hardware.identifier", "hardware.chip", "hardware.memory"]),
+            ("Internal disk capacity", ["storage.capacity"]),
+            ("Battery health, cycles and condition", ["battery.health", "battery.cycles", "battery.condition"]),
+            ("CPU output verification", ["cpu.validation"]),
+            ("Metal output verification", ["gpu.validation"]),
+            ("Memory pattern verification", ["memory.patterns"]),
+            ("Sequential and random disk transfers with readback", ["storage.sequentialRead", "storage.sequentialWrite",
+                "storage.randomRead", "storage.randomWrite", "storage.validation"]),
+            ("Thermal pressure during CPU and graphics tests", ["thermal.cpu", "thermal.gpu"])
         ]
         let handsOn: Set<String> = [
             "swelling", "wet", "liquid", "hinge", "chassis", "sleep", "glass", "pixels",
@@ -144,18 +155,27 @@ public struct Assessment: Codable, Equatable, Sendable {
         let condition = categories.filter { $0.area != .hardware }
         let evaluated = condition.allSatisfy { [.passed, .manual, .warning, .failed].contains($0.status) }
         let manualResults = Set(findings.filter { $0.status == .manual || $0.status == .failed }.map(\.id))
-        let management: Set<String> = ["security.mdm", "security.ade", "security.activation"]
         // Older Intel systems may expose no Activation Lock state. Always require the
         // online reset and activation observations in addition to running the probes.
-        let managedChecks = management.isSubset(of: Set(findings.filter {
-            $0.area == .security && ![.untested, .skipped].contains($0.status)
-        }.map(\.id)))
+        let managedChecks = recorded.contains("security.mdm") && recorded.contains("security.ade") &&
+            findings.contains { $0.id == "security.activation" && ![.skipped, .untested].contains($0.status) }
         let conflictingIdentity = findings.contains { row in
             row.status.needsReview && (row.area == .hardware || row.id == "storage.factory"
                 || row.id.hasPrefix("claim.hardware.") || row.id == "claim.storage.capacity")
         }
-        let coreRun = core.isSubset(of: recorded) && managedChecks && !conflictingIdentity
-        let manualRun = handsOn.allSatisfy { manualResults.contains("manual.\($0)") }
+        let missingMeasurements = evidenceGroups.filter { !$0.1.isSubset(of: recorded) }.map { $0.0 }
+        let missingManual = ManualCatalog.items.filter { handsOn.contains($0.id) && !manualResults.contains("manual.\($0.id)") }
+        let coreRun = missingMeasurements.isEmpty && managedChecks && !conflictingIdentity
+        let manualRun = missingManual.isEmpty
+        var gaps = missingMeasurements
+        if !managedChecks { gaps.append("Local MDM and ADE evidence and an Activation Lock check") }
+        if conflictingIdentity { gaps.append("Resolve the configuration discrepancy with the seller") }
+        gaps += missingManual.map { "\($0.group.title) · \($0.title)" }
+        if let reliability = categories.first(where: { $0.area == .reliability }),
+           ![.passed, .manual, .warning, .failed].contains(reliability.status) {
+            gaps.append("Apple Diagnostics result for reliability")
+        }
+        missingEvidence = gaps
         let quarantine = !critical.isEmpty
         if quarantine {
             scoreReason = "Resolve the critical findings before considering a price."
@@ -164,7 +184,7 @@ public struct Assessment: Codable, Equatable, Sendable {
         } else if conflictingIdentity {
             scoreReason = "Resolve the configuration discrepancy against the invoice, listing and Apple specifications."
         } else if !managedChecks {
-            scoreReason = "Include Management & locks in the scan and review the local enrollment and activation evidence."
+            scoreReason = "Confirm local MDM and ADE status. Include Management & locks and review any unknown results."
         } else if phase != .completed || !coreRun {
             scoreReason = "A completed scan with battery, CPU, GPU, memory, disk and thermal evidence is required."
         } else if !manualRun {
@@ -192,6 +212,9 @@ public struct Assessment: Codable, Equatable, Sendable {
         } else if phase != .completed || score == nil {
             decision = "Insufficient evidence"
             guidance = "The recorded ownership steps are complete. Fill the inspection gaps, confirm service costs and compare local prices before making an offer."
+        } else if !securityReview.isEmpty {
+            decision = "Review security before purchase"
+            guidance = "Ask the seller to explain the flagged settings and verify them independently. Keep payment on hold until the concerns are resolved."
         } else if !leverage.isEmpty {
             decision = "Review before negotiating"
             guidance = "Price the repairs and confirm the seller’s claims. Negotiate only if the remaining risks and documented transfer terms are acceptable."

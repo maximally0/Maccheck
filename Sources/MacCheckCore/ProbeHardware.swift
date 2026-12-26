@@ -77,6 +77,74 @@ enum MacBookCatalog {
         return name.hasPrefix("MacBook Pro") ? "Active" : "Fanless"
     }
 
+    /// Intel notebook identifiers sometimes span years. Restrict refinement to
+    /// an exact identifier + published sales code, preserving custom orders'
+    /// ambiguous year ranges. Apple model tables 102869 and 108052.
+    static func model(_ id: String, part: String?) -> String? {
+        guard let base = model(id), let part = ProbeValue.token(part, #"M[A-Z0-9]{4}[A-Z0-9]{1,3}/[AB]"#) else {
+            return model(id)
+        }
+        let prefix = String(part.prefix(5))
+        if id == "MacBookAir6,1" || id == "MacBookAir6,2" {
+            let options = id == "MacBookAir6,1" ? ["MD711", "MD712"] : ["MD760", "MD761"]
+            guard options.contains(prefix) else { return base }
+            return base.replacingOccurrences(of: "2013 or 2014", with: part.hasSuffix("/A") ? "2013" : "2014")
+        }
+        guard part.hasSuffix("/A") else { return base }
+        let older: [String]
+        let newer: [String]
+        let years: (String, String)
+        switch id {
+        case "MacBookPro15,1":
+            older = ["MR932", "MR942", "MR952", "MR962", "MR972", "MUQH2"]
+            newer = ["MV902", "MV912", "MV922", "MV932", "MV942", "MV952"]
+            years = ("2018", "2019")
+        case "MacBookPro15,2":
+            older = ["MR9Q2", "MR9R2", "MR9T2", "MR9U2", "MR9V2"]
+            newer = ["MV962", "MV972", "MV982", "MV992", "MV9A2"]
+            years = ("2018", "2019")
+        case "MacBookAir7,2":
+            older = ["MJVE2", "MJVG2", "MMGF2", "MMGG2"]
+            newer = ["MQD32", "MQD42", "MQD52"]
+            years = ("2015", "2017")
+        case "MacBookPro11,1":
+            older = ["ME864", "ME865", "ME866"]
+            newer = ["MGX72", "MGX82", "MGX92"]
+            years = ("late 2013", "mid 2014")
+        case "MacBookPro11,2", "MacBookPro11,3":
+            older = ["ME293", "ME294"]
+            newer = ["MGXC2", "MGXA2"]
+            years = ("late 2013", "mid 2014")
+        default: return base
+        }
+        guard older.contains(prefix) || newer.contains(prefix) else { return base }
+        return base.replacingOccurrences(of: "\(years.0) or \(years.1)", with: older.contains(prefix) ? years.0 : years.1)
+    }
+
+    /// Latest compatible OS in Apple's Intel Air and Pro model tables reviewed
+    /// 2026-12-26. Compatibility and ongoing security updates are distinct.
+    static func intelSupport(_ id: String, installedMajor: Int) -> Finding? {
+        let release: (Int, String)
+        switch id {
+        case "MacBookPro16,1", "MacBookPro16,2", "MacBookPro16,4": release = (26, "Tahoe")
+        case "MacBookPro16,3", "MacBookPro15,1", "MacBookPro15,2", "MacBookPro15,3", "MacBookPro15,4",
+             "MacBookAir9,1": release = (15, "Sequoia")
+        case "MacBookAir8,1", "MacBookAir8,2": release = (14, "Sonoma")
+        case "MacBookPro14,1", "MacBookPro14,2", "MacBookPro14,3": release = (13, "Ventura")
+        case "MacBookPro13,1", "MacBookPro13,2", "MacBookPro13,3", "MacBookPro12,1",
+             "MacBookPro11,4", "MacBookPro11,5", "MacBookAir7,1", "MacBookAir7,2": release = (12, "Monterey")
+        case "MacBookPro11,1", "MacBookPro11,2", "MacBookPro11,3", "MacBookAir6,1", "MacBookAir6,2": release = (11, "Big Sur")
+        default: return nil
+        }
+        let mismatch = installedMajor > release.0
+        let article = id.hasPrefix("MacBookAir") ? "102869" : "108052"
+        return Finding("hardware.ossupport", .hardware, "Latest macOS listed by Apple", "\(release.1) \(release.0)",
+                       status: mismatch ? .warning : .info,
+                       detail: mismatch ? "The installed system is newer than this model's published compatibility. Check the model and ask the seller how it was installed." :
+                           "Compatibility as of December 2026. Confirm current security updates and support for the apps you need.",
+                       source: "https://support.apple.com/en-us/\(article)")
+    }
+
     /// A generation mismatch is an invitation to verify the listing, not proof of fraud.
     static func family(_ id: String) -> String? {
         guard model(id) != nil else { return nil }
@@ -102,19 +170,31 @@ struct HardwareProbe {
     var coreCounts: [String: Int] = [:]
     var physicalBytes: UInt64 = 0
 
+    /// The positions of the per-cluster fields have changed across chip
+    /// generations. Check the total only and take labels from the kernel.
+    static func profileCPU(_ raw: Any?) -> Int? {
+        guard let field = ProbeValue.token(raw, #"proc [1-9]\d{0,3}(?::\d{1,4}){2,4}"#) else { return nil }
+        let parts = field.dropFirst(5).split(separator: ":")
+        let values = parts.compactMap { Int($0) }
+        guard values.count == parts.count, let total = values.first, total <= 4096,
+              values.dropFirst().reduce(0, +) == total else { return nil }
+        return total
+    }
+
     func findings() -> [Finding] {
         let hw = ProbeValue.rows(report["SPHardwareDataType"]).first ?? [:]
         let spID = ProbeValue.token(hw["machine_model"], "[A-Za-z]{2,24}[0-9]{1,3},[0-9]{1,3}")
         let ownID = ProbeValue.token(machineID, "[A-Za-z]{2,24}[0-9]{1,3},[0-9]{1,3}")
         let modelID = ownID ?? spID ?? ""
         let category = ProbeValue.token(hw["machine_name"], "MacBook(?: Air| Pro| Neo)?")
-        let catalog = MacBookCatalog.model(modelID)
+        let sku = ProbeValue.token(hw["model_number"] ?? hw["part_number"], "[A-Z0-9]{4,14}(?:/[A-Z0-9])?")
+        let catalog = MacBookCatalog.model(modelID, part: sku)
         let source = "System Information · Hardware"
         var result: [Finding] = []
         result.append(Finding("hardware.model", .hardware, "Model", catalog ?? category ?? "Model not identified",
                               status: catalog == nil ? .inconclusive : .info,
                               detail: catalog == nil ? "Check About This Mac and Apple's model lookup." :
-                                "Chassis generation by identifier. Confirm the processor separately. Some identifiers span more than one model year.",
+                                "Chassis generation by identifier and any matching sales code. Some identifiers span more than one model year.",
                               source: catalog == nil ? source : "Apple model tables · MacCheck catalog"))
         result.append(Finding("hardware.identifier", .hardware, "Model identifier", modelID.isEmpty ? "Unavailable" : modelID,
                               status: modelID.isEmpty ? .inconclusive : .info, source: ownID == nil ? source : "sysctl · hw.model"))
@@ -127,7 +207,6 @@ struct HardwareProbe {
                                   detail: cooling == "Fanless" ? "No fan is expected. Sustained performance can decline as the chassis warms." :
                                     "Fans can be stopped at idle. Check noise and airflow under load.", source: "Chassis design by model identifier"))
         }
-        let sku = ProbeValue.token(hw["model_number"] ?? hw["part_number"], "[A-Z0-9]{4,14}(?:/[A-Z0-9])?")
         result.append(Finding("hardware.number", .hardware, "Model number", sku ?? "Not reported",
                               status: sku == nil ? .unsupported : .info,
                               detail: "Apple's order or part number may differ from the A-number on the case.", source: source))
@@ -139,13 +218,23 @@ struct HardwareProbe {
         }
         let canCrossCheck = registrySerial != nil && spSerial != nil
         let matches = registrySerial == spSerial
+        let placeholder = [spSerial, registrySerial].compactMap { $0?.uppercased() }.contains { value in
+            Set(value).count == 1 || ["SERIALNUMBER", "1234567890", "0123456789"].contains(value)
+        }
+        if placeholder {
+            result.append(Finding("hardware.serialquality", .hardware, "Serial format", "Possible placeholder",
+                                  status: .warning, detail: "Request a matching Apple coverage result, invoice and service documentation before paying.",
+                                  source: "I/O Registry or System Information", confidence: .low))
+        }
+        let conflict = canCrossCheck && !matches
+        let incomplete = !canCrossCheck || placeholder
         result.append(Finding("hardware.serialmatch", .security, "Serial cross-check",
-                              !canCrossCheck ? "Incomplete" : matches ? "Local readings agree" : "Local readings disagree",
-                              status: !canCrossCheck ? .inconclusive : matches ? .passed : .failed,
+                              conflict ? "Local readings disagree" : incomplete ? "Incomplete" : "Local readings agree",
+                              status: conflict ? .failed : incomplete ? .inconclusive : .passed,
                               detail: "Both readings may come from the same board. Compare the serial on the case, invoice and Apple coverage page. A board replacement can change it.",
-                              source: "I/O Registry + System Information", confidence: .medium, critical: canCrossCheck && !matches))
+                              source: "I/O Registry + System Information", confidence: .medium, critical: conflict))
 
-        let brandPattern = #"Apple [MA]\d{1,3}(?: Pro| Max| Ultra| Extreme| Fusion)?|Intel(?:\(R\))? [a-zA-Z0-9()@.+ \-]{2,100}"#
+        let brandPattern = #"Apple [MA]\d{1,3}(?: Pro| Max| Ultra| Extreme| Fusion)?|Intel(?:\(R\))? (?:Core|Xeon|Pentium|Celeron|Atom)(?:\(TM\)|\(R\))? [a-zA-Z0-9()@.+ \-]{2,90}"#
         let chip = ProbeValue.token(chipName, brandPattern) ?? ProbeValue.token(hw["chip_type"], brandPattern)
         if let chip {
             result.append(Finding("hardware.chip", .hardware, "Processor", chip, source: "CPU brand or System Information", confidence: .high))
@@ -160,19 +249,32 @@ struct HardwareProbe {
         } else {
             result.append(Finding("hardware.chip", .hardware, "Processor", "Not identified", status: .inconclusive, source: source))
         }
+        let profileCPU = chip?.hasPrefix("Apple ") == true ? Self.profileCPU(hw["number_processors"]) : nil
+        let physical = coreCounts["cpu"] ?? profileCPU
         let counts = [("cpu", "Physical CPU cores"), ("logical", "Logical CPU threads"),
                       ("performance", "Performance cores"), ("efficiency", "Efficiency cores"), ("super", "Super cores")]
         for (key, title) in counts {
-            if let count = coreCounts[key], (1...4096).contains(count) {
-                result.append(Finding("hardware.\(key)", .hardware, title, String(count), source: "sysctl · hw", confidence: .high))
+            if let count = key == "cpu" ? physical : coreCounts[key], (1...4096).contains(count) {
+                result.append(Finding("hardware.\(key)", .hardware, title, String(count),
+                                      source: coreCounts[key] == nil ? source : "sysctl · hw", confidence: .high))
             }
+        }
+        if let active = coreCounts["available"], let physical, active > 0 && active < physical {
+            result.append(Finding("hardware.availablecpu", .hardware, "Currently available CPU cores", String(active),
+                                  detail: "The current power policy or startup configuration can limit available cores. Repeat on AC power when cool.",
+                                  source: "sysctl · hw.physicalcpu"))
+        }
+        if let profileCPU, let physical, profileCPU != physical, profileCPU != coreCounts["available"] {
+            result.append(Finding("hardware.cpumatch", .hardware, "CPU counts disagree", "System Information lists \(profileCPU)",
+                                  status: .warning, detail: "Check About This Mac and power settings before comparing the advertised core count.",
+                                  source: "sysctl + System Information"))
         }
         if chip?.hasPrefix("Apple") == true, coreCounts["performance"] == nil && coreCounts["efficiency"] == nil {
             result.append(Finding("hardware.cluster", .hardware, "CPU core types", "Labels unavailable", status: .unsupported,
                                   detail: "The processor did not expose named CPU performance levels.", source: "sysctl · hw.perflevel"))
         }
         let displays = ProbeValue.rows(report["SPDisplaysDataType"])
-        if let gpu = ProbeValue.token(gpuName, #"(?:Apple [MA]\d{1,3}(?: Pro| Max| Ultra| Extreme| Fusion)?|(?:Intel|AMD|NVIDIA|ATI) [a-zA-Z0-9 ()@.+\-]{2,100})"#) {
+        if let gpu = ProbeValue.token(gpuName, #"(?:Apple [MA]\d{1,3}(?: Pro| Max| Ultra| Extreme| Fusion)?|(?:Intel(?:\(R\))? (?:Iris|HD|UHD)|(?:AMD|ATI) Radeon|NVIDIA (?:GeForce|Quadro))[a-zA-Z0-9 ()@.+\-]{0,88})"#) {
             result.append(Finding("hardware.graphics", .hardware, "Default GPU", gpu, source: "Metal · default device"))
         }
         let profileCores = displays.first { (ProbeValue.text($0["sppci_model"]) ?? "").hasPrefix("Apple ") }
@@ -181,15 +283,20 @@ struct HardwareProbe {
         result.append(Finding("hardware.gpu", .hardware, "GPU cores", cores.map(String.init) ?? "Not exposed",
                               status: cores == nil ? .unsupported : .info,
                               source: profileCores == nil ? "I/O Registry · AGXAccelerator" : "System Information · Graphics"))
+        if let profileCores, let gpuCores, profileCores != gpuCores {
+            result.append(Finding("hardware.gpumatch", .hardware, "GPU counts disagree", "I/O Registry lists \(gpuCores)",
+                                  status: .warning, detail: "Verify the GPU core count in System Information and against the original order.",
+                                  source: "I/O Registry + System Information"))
+        }
         let fields = [("boot_rom_version", "firmware", "System firmware"), ("os_loader_version", "loader", "OS loader"),
                       ("SMC_version_system", "smc", "SMC firmware")]
         for (key, id, title) in fields {
-            if let version = ProbeValue.token(hw[key], #"[a-zA-Z0-9]+(?:[.\-][a-zA-Z0-9]+){1,10}(?: \((?:iBridge: )?[A-Za-z0-9., \-]+\))?"#) {
+            if let version = ProbeValue.token(hw[key], #"(?=.*[0-9])[a-zA-Z0-9]+(?:[.\-][a-zA-Z0-9]+){1,10}(?: \((?:iBridge: )?[A-Za-z0-9., \-]+\))?"#) {
                 result.append(Finding("hardware.\(id)", .hardware, title, version, source: source))
             }
         }
         if let spec = FactorySpec.lookup(modelID) {
-            result += spec.comparison(chip: chip, cpu: coreCounts["cpu"], gpu: cores, bytes: physicalBytes)
+            result += spec.comparison(chip: chip, cpu: physical, gpu: cores, bytes: physicalBytes)
         }
         let components = ComponentProbe(report: report, physicalBytes: physicalBytes)
         result += components.memory()
@@ -210,13 +317,14 @@ extension LocalProbe {
         stats.chipName = Self.sysText("machdep.cpu.brand_string")
         stats.gpuName = MTLCreateSystemDefaultDevice()?.name
         stats.gpuCores = ProbeValue.int(graphics["gpu-core-count"], in: 1...512)
-        stats.coreCounts["cpu"] = Self.sysCount("hw.physicalcpu")
-        stats.coreCounts["logical"] = Self.sysCount("hw.logicalcpu")
+        stats.coreCounts["available"] = Self.sysCount("hw.physicalcpu")
+        stats.coreCounts["cpu"] = Self.sysCount("hw.physicalcpu_max") ?? stats.coreCounts["available"]
+        stats.coreCounts["logical"] = Self.sysCount("hw.logicalcpu_max") ?? Self.sysCount("hw.logicalcpu")
         for level in 0..<min(8, Self.sysCount("hw.nperflevels") ?? 2) {
             let base = "hw.perflevel\(level)"
             guard let label = Self.sysText("\(base).name")?.lowercased(),
                   ["performance", "efficiency", "super"].contains(label),
-                  let count = Self.sysCount("\(base).physicalcpu") else { continue }
+                  let count = Self.sysCount("\(base).physicalcpu_max") ?? Self.sysCount("\(base).physicalcpu") else { continue }
             stats.coreCounts[label, default: 0] += count
         }
         context.progress(0.28, "Reading system firmware and graphics")
@@ -240,6 +348,9 @@ extension LocalProbe {
         result.append(Finding("hardware.memory", .hardware, nativeARM || architecture == "arm64" ? "Unified memory" : "Installed memory",
                               "\(ProbeValue.decimal(ram, ram.rounded() == ram ? 0 : 2)) GB", source: "ProcessInfo · physicalMemory", confidence: .high))
         result.append(Finding("hardware.os", .hardware, "macOS", os, source: "ProcessInfo", confidence: .high))
+        if let model = stats.machineID, let support = MacBookCatalog.intelSupport(model, installedMajor: version.majorVersion) {
+            result.append(support)
+        }
         if let build = ProbeValue.token(Self.sysText("kern.osversion"), #"\d{1,3}[A-Za-z]\d{1,8}[a-zA-Z]?"#) {
             result.append(Finding("hardware.build", .hardware, "System build", build, source: "sysctl · kern.osversion", confidence: .high))
         }

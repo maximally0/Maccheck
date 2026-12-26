@@ -35,6 +35,17 @@ struct ReliabilityProbe {
     var counts: [Event: Int] = [:]
     var complete = false
     var logOutput: String?
+    var recent: [Event: Int] = [:]
+    var windowDays = 30
+
+    /// Keep coarse counts only. A future timestamp makes the history incomplete.
+    mutating func record(_ type: Event, modified: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(modified)
+        guard age.isFinite, age >= 0 else { return false }
+        if age <= Double(windowDays) * 86_400 { counts[type, default: 0] += 1 }
+        if age <= 7 * 86_400 { recent[type, default: 0] += 1 }
+        return true
+    }
 
     static func shutdownCodes(_ output: String?) -> [Int] {
         guard let output else { return [] }
@@ -51,10 +62,11 @@ struct ReliabilityProbe {
     func findings() -> [Finding] {
         var result = Event.allCases.map { event -> Finding in
             let n = counts[event] ?? 0
-            let description = n > 0 ? "\(n) visible within 30 days" : complete ? "None visible in 30 days" : "History incomplete"
+            let description = n > 0 ? "\(n) visible within \(windowDays) days" : complete ? "None visible in \(windowDays) days" : "History incomplete"
+            let recency = n > 0 ? "\(recent[event, default: 0]) visible in the past 7 days. " : ""
             return Finding("reliability.\(event.rawValue)", .reliability, event.title, description,
                            status: n > 0 ? .warning : complete ? .info : .inconclusive,
-                           detail: "Counts report files by modification date, not unique incidents. Reports may expire or be cleared. Software and attached devices can also cause failures.",
+                           detail: recency + "Counts use file modification dates. One incident can produce multiple files. Reports can expire. Software and accessories can also cause failures.",
                            source: "System DiagnosticReports · metadata only", confidence: .low)
         }
         let codes = Self.shutdownCodes(logOutput)
@@ -72,10 +84,9 @@ struct ReliabilityProbe {
 extension LocalProbe {
     func reliability() -> [Finding] {
         context.progress(0.1, "Counting system fault reports without opening them")
-        var probe = ReliabilityProbe()
+        var probe = ReliabilityProbe(windowDays: context.mode == .forensic ? 90 : 30)
         let reports = URL(fileURLWithPath: "/Library/Logs/DiagnosticReports", isDirectory: true)
         let now = Date()
-        let earliest = now.addingTimeInterval(-30 * 86_400)
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
         let manager = FileManager.default
         var incomplete = false
@@ -98,7 +109,7 @@ extension LocalProbe {
                     incomplete = true
                     continue
                 }
-                if modified >= earliest && modified <= now { probe.counts[type, default: 0] += 1 }
+                if !probe.record(type, modified: modified, now: now) { incomplete = true }
             }
         }
         probe.complete = !incomplete

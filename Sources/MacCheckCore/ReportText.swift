@@ -10,7 +10,8 @@ extension Report {
         lines += [assessment.decision.uppercased(), assessment.guidance, "",
                   "Condition  ·  \(assessment.score.map { "\($0)/100" } ?? "Not scored")",
                   assessment.scoreReason, "Seller  ·  \(seller.asking)  ·  \([seller.city, seller.country].filter { !$0.isEmpty }.joined(separator: ", "))"]
-        let issues = [("Critical findings", assessment.critical), ("Ownership still to verify", assessment.outstandingOwnership),
+        let issues = [("Critical findings", assessment.critical), ("Security checks to review", assessment.securityReview),
+                      ("Ownership still to verify", assessment.outstandingOwnership),
                       ("Review before negotiating", assessment.leverage)]
         for (name, items) in issues where !items.isEmpty {
             lines += ["", name]
@@ -20,6 +21,10 @@ extension Report {
         if !incomplete.isEmpty { lines += ["", "Unfinished tests", incomplete.map(\.title).joined(separator: ", ")] }
         lines += ["", "Condition areas"]
         lines += assessment.categories.map { "  \($0.area.title)  ·  \($0.status.title)  ·  \($0.unverified) open" }
+        if !assessment.missingEvidence.isEmpty {
+            lines += ["", "Additional evidence needed for scoring"]
+            lines += assessment.missingEvidence.map { "  • " + $0 }
+        }
         lines += ["", "Unresolved manual checks  ·  \(pending.count)", pending.joined(separator: ", "),
                   "", Assessment.limits,
                   "Review report.html before sharing. Give an AI the redacted report.json and ai-analysis-prompt.md. Keep private reports off third-party services."]

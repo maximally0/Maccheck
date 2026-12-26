@@ -185,6 +185,8 @@ struct BenchDatabase {
             return unavailable("Missing configuration, busy system, power saving, thermal pressure or changing conditions.")
         }
         if area == .gpu && config.selectedGPU == nil { return unavailable("Selected GPU identity unavailable.") }
+        if area == .memory && (config.workingSetBytes ?? 0) <= 0 { return unavailable("Tested memory size unavailable.") }
+        if area == .storage && config.storageModel == nil { return unavailable("Internal storage model unavailable.") }
         let matching = records.filter { $0.metric == id && $0.unit == unit && $0.configuration == config && $0.isUsable }
         guard matching.count == 1, let record = matching.first else {
             return unavailable("No single qualified cohort with the exact hardware, OS build and test conditions.")

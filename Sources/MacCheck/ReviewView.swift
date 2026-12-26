@@ -28,6 +28,9 @@ struct ReviewView: View {
                 if !review.critical.isEmpty {
                     bulletList("Stop and resolve", review.critical, color: .red)
                 }
+                if !review.securityReview.isEmpty {
+                    bulletList("Security checks to review", review.securityReview, color: .orange)
+                }
                 if !review.outstandingOwnership.isEmpty {
                     FormGroup(title: "Before you pay") {
                         Text("\(review.outstandingOwnership.count) required checks remain. Ask the seller to show these steps in person.")
@@ -40,6 +43,17 @@ struct ReviewView: View {
                 }
                 if !review.leverage.isEmpty {
                     bulletList("Check repair costs and claims", review.leverage, color: .orange)
+                }
+                if !review.missingEvidence.isEmpty {
+                    DisclosureGroup("Evidence still needed for scoring (\(review.missingEvidence.count))") {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text("These items are separate from proof of ownership. Leave an item unresolved if this Mac cannot supply it.")
+                                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            ForEach(review.missingEvidence, id: \.self) { item in
+                                Label(item, systemImage: "circle.dotted")
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+                    }
                 }
                 FormGroup(title: "Condition by area") {
                     VStack(spacing: 0) {
