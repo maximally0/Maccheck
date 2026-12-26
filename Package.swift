@@ -7,7 +7,16 @@ let package = Package(
     products: [.library(name: "MacCheckCore", targets: ["MacCheckCore"])],
     targets: [
         .target(name: "ProbeSMART", linkerSettings: [.linkedFramework("IOKit", .when(platforms: [.macOS]))]),
-        .target(name: "MacCheckCore", dependencies: ["ProbeSMART"]),
+        .systemLibrary(name: "CZLib", path: "Vendor/ZIPFoundation/Sources/CZLib"),
+        .target(
+            name: "ZIPFoundation",
+            dependencies: [.target(name: "CZLib", condition: .when(platforms: [.linux]))],
+            path: "Vendor/ZIPFoundation/Sources/ZIPFoundation",
+            exclude: ["Resources"],
+            cSettings: [.define("_GNU_SOURCE", to: "1", .when(platforms: [.linux]))],
+            linkerSettings: [.linkedLibrary("z", .when(platforms: [.linux]))]
+        ),
+        .target(name: "MacCheckCore", dependencies: ["ProbeSMART", "ZIPFoundation"]),
         .testTarget(name: "MacCheckCoreTests", dependencies: ["MacCheckCore"])
     ]
 )
