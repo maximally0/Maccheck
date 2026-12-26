@@ -1,0 +1,15 @@
+.build/
+.swiftpm/
+.DS_Store
+DerivedData/
+*.xcuserstate
+xcuserdata/
+dist/
+output/
+*.p12
+*.mobileprovision
+*.keychain-db
+*.p8
+.env*
+maccheck-report*/
+MacCheck-*.zip
