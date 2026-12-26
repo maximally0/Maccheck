@@ -24,6 +24,8 @@ A **warning** names a reason to investigate. An **inconclusive** result means th
 
 ## Model coverage
 
+Use the [model lookup](models.md) for individual identifiers, processor options, screen specifications, disk tiers and Intel compatibility.
+
 The app targets macOS 13 and later. The individual Mac also needs an operating system compatible with its own hardware. The catalog identifies the following notebook families. These are identification rules, **not a claim of physical validation** on every model.
 
 | Notebook | Identifiers or generations | Cooling |

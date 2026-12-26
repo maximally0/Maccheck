@@ -4,7 +4,7 @@
   <p><strong>Know what you’re buying before you pay for a used MacBook.</strong></p>
   <p>Check the listing, stress-test the hardware, verify the handover and take the evidence home.</p>
   <a href="https://github.com/maximally0/Maccheck/releases/latest/download/MacCheck-universal.dmg"><img src="docs/images/download.svg" width="310" alt="Download MacCheck for Apple silicon and Intel"></a>
-  <p><a href="docs/first-mac.md"><strong>First time using a Mac? Start here</strong></a>　·　<a href="https://github.com/maximally0/Maccheck/releases/latest">Latest release</a>　·　<a href="https://github.com/maximally0/Maccheck/releases/latest/download/SHA256SUMS.txt">Checksums</a></p>
+  <p><a href="docs/first-mac.md"><strong>First time using a Mac? Start here</strong></a>　·　<a href="docs/models.md">Look up a model</a>　·　<a href="https://github.com/maximally0/Maccheck/releases/latest">Latest release</a>　·　<a href="https://github.com/maximally0/Maccheck/releases/latest/download/SHA256SUMS.txt">Checksums</a></p>
   <p>macOS 13 Ventura or later　·　Native SwiftUI　·　Offline　·　MIT</p>
 </div>
 
