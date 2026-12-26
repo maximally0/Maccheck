@@ -1,5 +1,5 @@
 #!/bin/bash
-# MacCheck 1.0.0 · MIT · https://github.com/maximally0/Maccheck
+# MacCheck 1.0.1 · MIT · https://github.com/maximally0/Maccheck
 # Read-only fallback. Requires only tools included with macOS. No sudo, telemetry or background agent.
 set -eu
 set -o pipefail
@@ -7,7 +7,7 @@ umask 077
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export LC_ALL=C LANG=C
 unset CDPATH BASH_ENV ENV
-VERSION="1.0.0"
+VERSION="1.0.1"
 usage() {
     cat <<'HELP'
 Usage: /bin/bash maccheck-cli.sh [existing-output-directory]

@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/native-intel.yml', 'Sources/**', 'Tests/**', 'Package.swift', 'maccheck-cli.sh', 'scripts/**', 'Resources/**']
-    tags: ['v*.*.*']
 permissions:
   contents: read
 jobs:
@@ -17,8 +16,9 @@ jobs:
           persist-credentials: false
       - run: test "$(uname -m)" = x86_64 && swift test
       - run: scripts/check-cli.sh
-      - run: swift build -c release --product MacCheck
       - name: Capture native views
+        env:
+          MACCHECK_CHECK_CANCELLATION: '1'
         run: |
           mkdir -p "$RUNNER_TEMP/screens"
           MACCHECK_CAPTURE_DIRECTORY="$RUNNER_TEMP/screens" MACCHECK_CAPTURE_ICON="$PWD/Resources/AppIcon.png" "$(swift build --show-bin-path)/MacCheck"
@@ -29,3 +29,4 @@ jobs:
           name: maccheck-screens
           path: ${{ runner.temp }}/screens/*.png
           if-no-files-found: error
+      - run: swift build -c release --product MacCheck

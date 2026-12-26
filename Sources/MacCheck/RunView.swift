@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import MacCheckCore
 
@@ -292,29 +293,61 @@ private struct LiveInspection: View {
 struct TrendLine: View {
     let values: [Double]
     var body: some View {
-        Canvas { context, size in
-            guard let low = values.min(), let high = values.max() else { return }
-            for ratio in [0.1, 0.5, 0.9] {
-                var grid = Path()
-                grid.move(to: CGPoint(x: 0, y: size.height * ratio))
-                grid.addLine(to: CGPoint(x: size.width, y: size.height * ratio))
-                context.stroke(grid, with: .color(.secondary.opacity(0.22)), style: StrokeStyle(lineWidth: 0.7, dash: [3, 4]))
-            }
-            let height = max(0.001, high - low)
-            var line = Path()
-            for (index, value) in values.enumerated() {
-                let scale = high == low ? 0.5 : (value - low) / height
-                let point = CGPoint(x: size.width * Double(index) / Double(max(1, values.count - 1)),
-                                    y: size.height * (0.9 - 0.8 * scale))
-                if index == 0 { line.move(to: point) } else { line.addLine(to: point) }
-                if index == values.count - 1 {
-                    context.fill(Path(ellipseIn: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)), with: .color(.inspection))
-                }
-            }
-            context.stroke(line, with: .color(.inspection), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        TrendPlot(samples: values)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Measurement trend")
+            .accessibilityValue("\(values.count) samples, minimum \(values.min() ?? 0, specifier: "%.2f"), maximum \(values.max() ?? 0, specifier: "%.2f")")
+    }
+}
+
+/// Draw with AppKit so a performance graph never needs a Metal shader library.
+/// SwiftUI Canvas can abort in the legacy Metal loader on a virtual Intel GPU.
+private struct TrendPlot: NSViewRepresentable {
+    let samples: [Double]
+
+    func makeNSView(context: Context) -> PlotSurface { PlotSurface(frame: .zero) }
+
+    func updateNSView(_ plot: PlotSurface, context: Context) {
+        if plot.samples != samples {
+            plot.samples = samples
+            plot.needsDisplay = true
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Measurement trend")
-        .accessibilityValue("\(values.count) samples, minimum \(values.min() ?? 0, specifier: "%.2f"), maximum \(values.max() ?? 0, specifier: "%.2f")")
+    }
+}
+
+private final class PlotSurface: NSView {
+    var samples: [Double] = []
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard bounds.width > 8, bounds.height > 8,
+              let low = samples.min(), let high = samples.max() else { return }
+        let box = bounds.insetBy(dx: 4, dy: 4)
+        let grid = NSBezierPath()
+        for ratio: CGFloat in [0.1, 0.5, 0.9] {
+            let y = box.minY + box.height * ratio
+            grid.move(to: NSPoint(x: box.minX, y: y))
+            grid.line(to: NSPoint(x: box.maxX, y: y))
+        }
+        grid.lineWidth = 0.7
+        grid.setLineDash([3, 4], count: 2, phase: 0)
+        NSColor.secondaryLabelColor.withAlphaComponent(0.22).setStroke()
+        grid.stroke()
+
+        let path = NSBezierPath()
+        var point = NSPoint.zero
+        for (index, sample) in samples.enumerated() {
+            let ratio = high == low ? 0.5 : (sample - low) / (high - low)
+            point = NSPoint(x: box.minX + box.width * CGFloat(index) / CGFloat(max(1, samples.count - 1)),
+                            y: box.minY + box.height * (0.1 + 0.8 * CGFloat(ratio)))
+            if index == 0 { path.move(to: point) } else { path.line(to: point) }
+        }
+        let ink = NSColor(Color.inspection)
+        ink.setStroke()
+        path.lineWidth = 2
+        path.lineJoinStyle = .round
+        path.lineCapStyle = .round
+        path.stroke()
+        ink.setFill()
+        NSBezierPath(ovalIn: NSRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
     }
 }

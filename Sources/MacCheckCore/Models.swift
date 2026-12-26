@@ -1,7 +1,7 @@
 import Foundation
 
 public enum MacCheckVersion {
-    public static let app = "1.0.0"
+    public static let app = "1.0.1"
     public static let reportSchema = 1
 }
 

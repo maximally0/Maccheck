@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 50
     outputs:
       signing: ${{ steps.build.outputs.signing }}
@@ -22,6 +22,22 @@ jobs:
           MACCHECK_FIXTURE_EXPORT="$RUNNER_TEMP/fixture.zip" swift test
           unzip -tq "$RUNNER_TEMP/fixture.zip"
           scripts/check-cli.sh
+      - name: Verify a live scan, graph rendering, cancellation and both saved reports
+        timeout-minutes: 4
+        env:
+          MACCHECK_CHECK_CANCELLATION: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          export MACCHECK_CAPTURE_DIRECTORY="$RUNNER_TEMP/screens"
+          export MACCHECK_CAPTURE_ICON="$PWD/Resources/AppIcon.png"
+          "$(swift build --show-bin-path)/MacCheck"
+          test -s "$RUNNER_TEMP/screens/live.png"
+      - name: Keep the release UI evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maccheck-screens
+          path: ${{ runner.temp }}/screens/*.png
+          if-no-files-found: error
       - name: Build and verify distribution
         id: build
         env:
