@@ -52,6 +52,17 @@ No Homebrew, Xcode, Python, Node.js, account or AI key is required on the inspec
 
 These are planning estimates including hands-on time. The automatic portion can finish much sooner. Apple Diagnostics, the seller’s backup and online setup can take longer. **Customize tests** changes the selection. Cancel with **⌘ .** and keep a partial report. The app pauses for permission before the unplugged test.
 
+<details>
+<summary><strong>See a running CPU test and where to stop it</strong></summary>
+
+The chart shows real measurements from a debug build on a virtual Mac. The values are unsuitable for judging a MacBook. **Finished** means the app has completed that check. Open **Test results** to see whether the requested evidence was available.
+
+<img src="docs/images/live.png" width="100%" alt="A CPU test in progress, its live chart, Export partial ZIP on the left and Cancel scan at the bottom right">
+
+Use **Cancel scan** to end the workload. You can save the completed readings with **Review &amp; export**. A cancelled inspection has no overall score.
+
+</details>
+
 ## What you can verify
 
 | Buyer’s question | Evidence in MacCheck |

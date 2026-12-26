@@ -20,7 +20,7 @@ The package script builds arm64 and x86_64 separately, verifies the two slices, 
 
 The universal ZIP is created with ditto, tested, expanded and verified. Both disk images are created with hdiutil, verified, mounted read-only and checked against their staged executables. A separate reader checks the Mach-O deployment targets, executable permissions, metadata, ZIP paths, signature commands and disk image trailers. A signature command by itself cannot authenticate a developer.
 
-For an independent rebuild, open [Test MacCheck](https://github.com/maximally0/Maccheck/actions/workflows/ci.yml) and select **Run workflow** on the main branch. Choose the host architecture and enter an existing tag such as `v1.0.0`. The job checks out that tag, compares the version, logs the commit ID and runs the suite, live UI checks and packaging. This read-only workflow never publishes, modifies a release or receives Developer ID credentials. Its `maccheck-distribution` artifact uses ad hoc signatures. A cross-compile confirms the presence of the other architecture. Starting that architecture still needs a matching host.
+For an independent rebuild, open [Test MacCheck](https://github.com/maximally0/Maccheck/actions/workflows/ci.yml) and select **Run workflow** on the main branch. Choose the host architecture and enter an existing tag such as `v1.0.1`. The job checks out that tag, compares the version, logs the commit ID and runs the suite, live UI checks and packaging. This read-only workflow never publishes, modifies a release or receives Developer ID credentials. Its `maccheck-distribution` artifact uses ad hoc signatures. A cross-compile confirms the presence of the other architecture. Starting that architecture still needs a matching host.
 
 | Local output | Public release |
 | --- | --- |
@@ -55,13 +55,15 @@ Use GitHub's encrypted Actions secrets interface. Do not commit the identity, ke
 1. Review source and notices. Update `MacCheckVersion.app` in [Models.swift](../Sources/MacCheckCore/Models.swift), both bundle version fields in [Info.plist](../Resources/Info.plist), the script version and the documentation. Bump schema and benchmark revisions when their respective meanings change.
 2. Run both architecture suites. Review the [live Standard](../.github/workflows/standard-integration.yml) and [extended workloads](../.github/workflows/extended-integration.yml) logs on GitHub Actions after relevant changes. They can also be started with **Run workflow**. Verify actual completions and any safety skips. A virtual runner is unsuitable for judging laptop performance.
 3. Inspect the `maccheck-screens` artifact. The debug app renders its own window. Check every image for a fully drawn interface, readable text and privacy before updating documentation. Use the GitHub Actions test distribution to rehearse a fresh launch with a consenting owner. See [validation and field checklist](validation.md).
-4. Use a new version tag on the reviewed main commit. The commands below illustrate the first version. Never move or reuse a published tag.
+4. Use a new version tag on the reviewed main commit. The commands below illustrate the first published version. Never move or reuse a published tag.
 
 ```sh
-git tag -a v1.0.0 -m "MacCheck 1.0.0"
-git push origin v1.0.0
+git tag -a v1.0.1 -m "MacCheck 1.0.1"
+git push origin v1.0.1
 ```
 
-A matching `vMAJOR.MINOR.PATCH` tag starts a clean macOS build. Tag and product versions must agree. An Intel runner downloads the exact ZIP, checks all checksums, confirms the two architectures and starts the bundled app. After those checks an Ubuntu publishing job revalidates every checksum. Only that job receives repository write permission. It creates one GitHub Release with the five named files. Existing releases are never updated by these scripts.
+A matching `vMAJOR.MINOR.PATCH` tag starts a clean macOS build. Tag and product versions must agree. The release checks require a real Quick Scan, a live chart, cancellation of a CPU test after at least ten samples and reopening the saved partial report with no score. A second Intel runner downloads the exact ZIP, checks all checksums, confirms the two architectures and starts the bundled app. After those checks an Ubuntu publishing job revalidates every checksum. Only that job receives repository write permission. It creates one GitHub Release with the five named files. Existing releases are never updated by these scripts.
 
-After publishing, compare the [download buttons](../README.md) with the assets served from GitHub. Download all five files into an empty directory and run `python3 scripts/verify-downloads.py /path/to/files 1.0.0` on the developer computer. Keep a record of any deployment or hardware limitations. For fixes to a public release, publish a new version.
+After publishing, select **Run workflow** in [Check published downloads](../.github/workflows/check-downloads.yml) on the main branch and enter the published tag. This independently downloads the public assets without a GitHub login on Intel and Apple silicon. It checks the files, mounts each DMG read-only, compares the universal app with the ZIP and starts each compatible executable. This does not simulate a quarantined Finder launch.
+
+Also compare the [download buttons](../README.md) with the assets served from GitHub. Download all five files into an empty directory and run `python3 scripts/verify-downloads.py /path/to/files 1.0.1` on the developer computer. Keep a record of any deployment or hardware limitations. For fixes to a public release, publish a new version.

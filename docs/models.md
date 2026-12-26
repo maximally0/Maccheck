@@ -13,7 +13,7 @@ An identifier like `Mac15,12` identifies a family. A regional order number such 
 - The storage list covers this chassis across chip tiers. Some options were limited to specific configurations or channels. Compare physical disk capacity, allowing for formatting and provisioning. The panel dimensions describe the original display. A scaled desktop can show fewer pixels.
 - An unlisted combination deserves a second look at the listing, machine and original order. No entry authenticates a part, confirms ownership or predicts performance. Apple may add configurations after this catalog was published.
 
-These tables reflect [MacCheck 1.0.0’s hardware catalog](../Sources/MacCheckCore/ProbeHardware.swift) and [configuration checks](../Sources/MacCheckCore/ProbeFactory.swift) as reviewed on 26 December 2026. They cover 42 Apple silicon and 30 Intel identifiers. Coverage describes identification and comparison logic. [Hardware validation remains separate](validation.md).
+These tables reflect [MacCheck 1.0.1’s hardware catalog](../Sources/MacCheckCore/ProbeHardware.swift) and [configuration checks](../Sources/MacCheckCore/ProbeFactory.swift) as reviewed on 26 December 2026. They cover 42 Apple silicon and 30 Intel identifiers. Coverage describes identification and comparison logic. [Hardware validation remains separate](validation.md).
 
 ## MacBook Air
 

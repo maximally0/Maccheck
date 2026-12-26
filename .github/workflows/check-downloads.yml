@@ -1,0 +1,81 @@
+name: Check published downloads
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version to verify, for example v1.0.1
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 10
+    steps:
+      - name: Validate release selection
+        env:
+          TAG: ${{ inputs.tag }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Fetch the public files without credentials and verify checksums
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          test "v$(./maccheck-cli.sh --version)" = "$TAG"
+          mkdir published
+          for file in MacCheck-arm64.dmg MacCheck-universal.dmg MacCheck.app.zip maccheck-cli.sh SHA256SUMS.txt; do
+            curl --proto '=https' --proto-redir '=https' --max-time 60 --retry 2 -fsSL \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" -o "published/$file"
+          done
+          python3 scripts/verify-downloads.py published "${TAG#v}"
+          cmp maccheck-cli.sh published/maccheck-cli.sh
+          cd published
+          shasum -a 256 -c SHA256SUMS.txt
+      - name: Start the released ZIP and the app on each compatible mounted image
+        working-directory: published
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          case "$arch" in arm64|x86_64) ;; *) exit 1 ;; esac
+          echo "Running on $arch"
+          test_app() {
+            local app=$1 binary=$1/Contents/MacOS/MacCheck pid
+            codesign --verify --strict --deep --verbose=2 "$app"
+            xcrun lipo "$binary" -verify_arch "$arch"
+            "$binary" &
+            pid=$!
+            sleep 5
+            kill -0 "$pid"
+            kill -TERM "$pid"
+            wait "$pid" || [[ "$?" -eq 143 ]]
+            echo "Startup passed on $arch for $app"
+          }
+          ditto -x -k MacCheck.app.zip "$RUNNER_TEMP/unpacked"
+          test_app "$RUNNER_TEMP/unpacked/MacCheck.app"
+          mountpoint="$RUNNER_TEMP/MacCheck-disk"
+          mkdir -p "$mountpoint"
+          for kind in universal arm64; do
+            dmg="MacCheck-$kind.dmg"
+            hdiutil verify -quiet "$dmg"
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+            trap 'hdiutil detach -quiet "$mountpoint"' EXIT
+            app="$mountpoint/MacCheck.app"
+            codesign --verify --strict --deep --verbose=2 "$app"
+            if [[ "$kind" = universal ]]; then
+              cmp "$app/Contents/MacOS/MacCheck" "$RUNNER_TEMP/unpacked/MacCheck.app/Contents/MacOS/MacCheck"
+              test_app "$app"
+            elif [[ "$arch" = arm64 ]]; then
+              test_app "$app"
+            fi
+            hdiutil detach -quiet "$mountpoint"
+            trap - EXIT
+          done
