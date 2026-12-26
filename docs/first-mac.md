@@ -43,6 +43,19 @@
 
 ## 5. Inspect this Mac
 
+<details>
+<summary><strong>See where to enter the listing and start a scan</strong></summary>
+
+Choose **Seller details** in the left sidebar. The pale grey text illustrates what each field accepts. Those examples are not readings from this Mac. Scroll down for the accessories and optional notes.
+
+![Seller details form with separate price, location and advertised hardware fields](images/seller.png)
+
+Return to **Scan this Mac**. Select an inspection by clicking its row. The **Start scan** button is at the bottom right.
+
+![The Quick Scan row selected and Start scan button visible](images/scan.png)
+
+</details>
+
 1. Choose **Seller details**. Enter what the listing actually promises. Use `1000` for a 1 TB disk. A model entry like `MacBook Air 13 2024` and a chip like `M3` go in separate boxes. Skip anything you do not know. You can edit the default India and INR. Keep names, addresses, logins and contact details out.
 2. In **Scan this Mac**, choose **Quick Scan → Start scan**. Read the confirmation and select **Start scan** again. No installation, administrator account, subscription or developer tools are needed to run the scan.
 3. Look at **Test results**. Open individual rows to see where readings came from and their limitations. **Observed** means a measurement, **Inconclusive** means you still need evidence. A mismatch may have a legitimate explanation. Ask for proof.
@@ -50,6 +63,21 @@
 5. After the scan, select **Hands-on tests**. Use the [hands-on checklist](manual.md) to check the display, keyboard, ports, speakers, camera and body. Set each result yourself. Ask before trying sound, camera and microphone. Start with low volume. Leave unavailable checks skipped or inconclusive.
 6. Select **Ownership**. Work through the paperwork with the seller. Compare the serial in About This Mac with the underside and the invoice. Use your own phone for [Apple’s coverage lookup](https://checkcoverage.apple.com/). Coverage does not prove the right to sell.
 7. If Activation Lock is enabled, the owner must resolve it. Where possible, repeat the scan after they remove Find My and sign out, before erasing. A previously recorded blocker remains visible when you reopen a report. A verbal promise to fix it later is insufficient.
+
+<details>
+<summary><strong>See how to read a warning and mark a physical check</strong></summary>
+
+This is a real Quick Scan of a virtual Mac on GitHub Actions. It cannot identify the physical laptop being sold, so MacCheck displays a red warning. If you see this message in a shop, ask to inspect the Mac in its own macOS installation. Keep your money if you cannot verify the device.
+
+Use **Issues only** for a first look. Clear the filter to see missing and inconclusive readings too. Click the arrow at the far right of a result for its source and explanation. Keep **Show serials** off when anyone else can see the screen.
+
+![Real Quick Scan with a virtual machine warning and a redacted serial number](images/results.png)
+
+Under **Hands-on tests**, select a tab across the top. Click the empty circle only after you see a pass. Use the menu on the right for a failure, a skipped test or an inconclusive result. Click the pencil for a note.
+
+![The Body tab showing the checks for swelling and safe power, each initially untested](images/hands-on.png)
+
+</details>
 
 ## 6. Save before a restart or reset
 
@@ -60,6 +88,15 @@
 5. To resume after a restart, open MacCheck again, expand your own ZIP in Finder, press ⌘ O and select **maccheck-report → report.json**. Use the same MacCheck version. This restores a snapshot for adding manual checks and Apple Diagnostics codes. It cannot recover redacted information. Re-export to a new ZIP. Keep private data on your own drive.
 
 MacCheck does not save a hidden copy. For a different Mac, press ⌘ N and start fresh. Never treat a report supplied by a seller as proof of this device’s condition.
+
+<details>
+<summary><strong>Find the Export ZIP button</strong></summary>
+
+The button is at the top right. The same virtual test Mac has **Do not pay** and **Not scored** because the physical machine could not be verified. The two security warnings describe the test environment. MacCheck never changes those settings. A warning does not prevent you from saving the evidence.
+
+![Review and export screen with Export ZIP at the top right and unresolved ownership checks below](images/review.png)
+
+</details>
 
 ## 7. Finish the handover
 
