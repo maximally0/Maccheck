@@ -17,7 +17,7 @@ let package = Package(
             linkerSettings: [.linkedLibrary("z", .when(platforms: [.linux]))]
         ),
         .target(name: "MacCheckCore", dependencies: ["ProbeSMART", "ZIPFoundation"]),
-        .testTarget(name: "MacCheckCoreTests", dependencies: ["MacCheckCore"])
+        .testTarget(name: "MacCheckCoreTests", dependencies: ["MacCheckCore", "ZIPFoundation"])
     ]
 )
 

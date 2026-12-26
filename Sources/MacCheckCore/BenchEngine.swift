@@ -1,0 +1,213 @@
+import Foundation
+
+public enum BenchmarkEngine {
+    /// Increment this whenever an algorithm, unit, test profile or timing boundary changes.
+    public static let version = "1.0.0"
+
+    /// Synchronous and intended for a single background worker. No work outlives a successful run.
+    public static func run(_ check: Check, context: RunContext) -> [Finding] {
+        guard check.isWorkload else { return [] }
+        #if os(macOS)
+        let session = BenchSession(check, context: context)
+        return session.run {
+            switch check {
+            case .cpu: try BenchCPU.run(session)
+            case .gpu: try BenchGPU.run(session)
+            case .memory: try BenchMemory.run(session)
+            case .storageSpeed: try BenchStorage.run(session)
+            case .discharge: try BenchDischarge.run(session)
+            default: break
+            }
+        }
+        #else
+        return [Finding("\(check.rawValue).platform", check.area, check.title, "Requires macOS", status: .unsupported)]
+        #endif
+    }
+}
+
+enum BenchStop: Error {
+    case cancelled
+    case safety(String)
+    case mismatch(String)
+    case unsupported(String)
+    case inconclusive(String)
+    case io(String, Int32)
+
+    func finding(for check: Check) -> Finding {
+        let status: Status
+        let title: String
+        let detail: String
+        let critical: Bool
+        switch self {
+        case .cancelled:
+            (status, title, detail, critical) = (.inconclusive, "Cancelled", "Only completed measurements are included.", false)
+        case .safety(let reason):
+            (status, title, detail, critical) = (.warning, "Safety stop", reason, true)
+        case .mismatch(let test):
+            (status, title, detail, critical) = (.failed, "Verification mismatch",
+                "\(test) returned unexpected data. Stop testing. Repeat after restart and run Apple Diagnostics before purchase.", true)
+        case .unsupported(let reason):
+            (status, title, detail, critical) = (.unsupported, "Unavailable", reason, false)
+        case .inconclusive(let reason):
+            (status, title, detail, critical) = (.inconclusive, "Incomplete", reason, false)
+        case .io(let operation, let code):
+            // A read/write error warrants a stop. A full filesystem alone is not evidence of faulty hardware.
+            let fault = code == EIO
+            (status, title, detail, critical) = (fault ? .warning : .inconclusive, "File test interrupted",
+                "The temporary file operation \(operation) returned system error \(code). Check free space and disk health.", fault)
+        }
+        return Finding("\(check.rawValue).stop", check.area, check.title, title, status: status,
+                       detail: detail, source: "MacCheck \(BenchmarkEngine.version)", critical: critical)
+    }
+}
+
+/// Owned by the worker running one check. Worker queues never mutate this object concurrently.
+final class BenchSession {
+    let check: Check
+    let context: RunContext
+    let source = "MacCheck \(BenchmarkEngine.version)"
+    let capture: () -> BenchSnapshot
+    var findings = [Finding]()
+    var selectedGPU: String?
+    private(set) var initial = BenchSnapshot()
+    private(set) var latest = BenchSnapshot()
+    private(set) var peakThermal = BenchThermal.unavailable
+    private(set) var conditionsChanged = false
+    private(set) var backgroundCPU: Double?
+    private var nextCapture = 0.0
+    private var nextProgress = 0.0
+    private var previousTicks: BenchCPUTicks?
+    private var cpuLoads = [Double]()
+    private var batteryTemperatures = [Double]()
+    private var deadline = Double.infinity
+    private var started = false
+    private var completed = false
+    var extended: Bool { context.mode == .forensic }
+
+    init(_ check: Check, context: RunContext, capture: @escaping () -> BenchSnapshot = BenchSnapshot.capture) {
+        self.check = check
+        self.context = context
+        self.capture = capture
+    }
+
+    func run(preflightSeconds: Double = 0.45, _ body: () throws -> Void) -> [Finding] {
+        do {
+            guard !context.prior.contains(where: { $0.critical && $0.area != .security }) else {
+                throw BenchStop.inconclusive("Resolve earlier critical findings before applying load.")
+            }
+            context.progress(0, "Checking test conditions")
+            deadline = BenchClock.seconds + max(60, 1.5 * check.estimate(context.mode) + 15)
+            try poll(force: true)
+            if check != .discharge && preflightSeconds > 0 {
+                let ticks = BenchSystem.cpuTicks()
+                Thread.sleep(forTimeInterval: preflightSeconds)
+                previousTicks = BenchSystem.cpuTicks()
+                if let ticks { backgroundCPU = previousTicks?.utilization(since: ticks) }
+                try poll()
+            }
+            try body()
+            try poll(force: true)
+            completed = true
+            context.progress(1, check.title)
+        } catch let stop as BenchStop {
+            findings.append(stop.finding(for: check))
+        } catch {
+            // Never include system error text, which can contain user paths or device identifiers.
+            findings.append(BenchStop.inconclusive("Could not complete this test.").finding(for: check))
+        }
+        if started { appendEnvironment() }
+        return findings
+    }
+
+    /// Cheap cancellation check per batch with independently rate-limited sensor polling.
+    func poll(force: Bool = false) throws {
+        if context.isCancelled() { throw BenchStop.cancelled }
+        let now = BenchClock.seconds
+        if now >= deadline { throw BenchStop.safety("The test exceeded its time limit. Let the system settle before trying again.") }
+        if !force && now < nextCapture { return }
+        nextCapture = now + 1
+        latest = capture()
+        if !started {
+            initial = latest
+            started = true
+        }
+        if latest.thermal.rawValue > peakThermal.rawValue { peakThermal = latest.thermal }
+        if latest.thermal != initial.thermal || latest.onAC != initial.onAC ||
+            latest.lowPower != initial.lowPower || latest.pressure != initial.pressure {
+            conditionsChanged = true
+        }
+        if let temp = latest.batteryC, temp.isFinite { batteryTemperatures.append(temp) }
+        try latest.checkSafety()
+        if check != .discharge {
+            let ticks = BenchSystem.cpuTicks()
+            if let previousTicks, let usage = ticks?.utilization(since: previousTicks) {
+                cpuLoads.append(usage)
+            }
+            previousTicks = ticks
+        }
+    }
+
+    func progress(_ fraction: Double, _ detail: String) {
+        let now = BenchClock.seconds
+        if now >= nextProgress || fraction >= 1 {
+            nextProgress = now + 0.15
+            context.progress(min(max(fraction, 0), 1), detail)
+        }
+    }
+
+    func sample(_ title: String, _ value: Double, _ unit: String) {
+        if value.isFinite { context.sample(title, value, unit) }
+    }
+
+    /// Record raw results even when no equivalent published measurements exist.
+    func metric(_ id: String, _ title: String, _ unit: String, _ values: [Double], method: String) throws {
+        guard let data = BenchSeries(values) else { throw BenchStop.inconclusive("Invalid or missing throughput samples.") }
+        let config = BenchConfiguration(context: context, initial: initial, backgroundCPU: backgroundCPU, selectedGPU: selectedGPU)
+        let cooled = config?.cooling == "Active"
+        let stable = !conditionsChanged && initial.thermal == .nominal && initial.lowPower == false &&
+            initial.onAC == true && (backgroundCPU ?? 100) <= 20
+        let decline = (data.change ?? 0) <= -20 && data.values.count >= 6
+        var detail = method + " " + data.summary
+        if decline {
+            detail += " A sustained drop may reflect cooling, power management or other apps. Retest after cooling on AC."
+        }
+        findings.append(Finding(id, check.area, title, "\(BenchFormat.number(data.median, 2)) \(unit)",
+                                status: decline && stable && cooled ? .warning : .info, detail: detail,
+                                source: source, samples: values))
+        #if DEBUG
+        let optimized = false
+        #else
+        let optimized = true
+        #endif
+        findings.append(BenchDatabase.bundled.comparison(for: id, area: check.area, title: title, unit: unit,
+                                                         observed: data.median, configuration: config,
+                                                         stable: !conditionsChanged, optimized: optimized))
+    }
+
+    private func appendEnvironment() {
+        let prefix = check.rawValue
+        let background = backgroundCPU.map { BenchFormat.number($0) + "%" } ?? "unknown"
+        let contextText = "\(initial.powerLabel) · Low Power Mode \(initial.lowPowerLabel) · pre-test CPU \(background)"
+        var detail = "Power saving and other activity can lower throughput. Pre-test CPU is a brief system-wide sample."
+        if conditionsChanged { detail += " Test conditions changed during this run." }
+        findings.append(Finding("\(prefix).context", check.area, "Conditions for \(check.title)", contextText,
+                                detail: detail, source: "ProcessInfo, IOKit and Mach host statistics"))
+        if !cpuLoads.isEmpty {
+            let mean = cpuLoads.reduce(0, +) / Double(cpuLoads.count)
+            findings.append(Finding("\(prefix).utilization", check.area, "System CPU during \(check.title)",
+                                    "\(BenchFormat.number(mean))% mean", detail: "All processes and cores combined.",
+                                    source: "Mach CPU tick deltas", samples: cpuLoads))
+        }
+        let thermalDetail = "Pressure is system-wide. It cannot prove clock throttling. Fanless MacBook Air models may slow under sustained load."
+        let value = "Start \(initial.thermal.name) · peak \(peakThermal.name)"
+        findings.append(Finding("thermal.\(prefix)", .thermal, "Pressure during \(check.title)", value,
+                                status: peakThermal.rawValue >= BenchThermal.serious.rawValue ? .warning :
+                                    (peakThermal == .unavailable ? .unsupported : (completed ? .passed : .inconclusive)),
+                                detail: thermalDetail, source: "ProcessInfo.thermalState"))
+        if let maxC = batteryTemperatures.max() {
+            findings.append(Finding("thermal.\(prefix).battery", .thermal, "Battery peak during \(check.title)",
+                                    "\(BenchFormat.number(maxC)) °C", source: "Battery controller",
+                                    samples: batteryTemperatures))
+        }
+    }
+}
